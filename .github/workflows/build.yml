@@ -63,21 +63,17 @@ jobs:
           git -C third_party/GoldHEN_Plugins_SDK checkout bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           source = Path("third_party/GoldHEN_Plugins_SDK/source/Detour.c")
           text = source.read_text()
-          old = "                RestoreSize = This->StubSize - sizeof(This->JumpInstructions32);\\n"
-          new = (
-              "                // StubSize includes the copied instructions plus the 14-byte jump-back.\\n"
-              "                // Restore only the original instruction bytes.\\n"
-              "                RestoreSize = This->StubSize - sizeof(This->JumpInstructions64);\\n"
-          )
-          if text.count(old) != 1:
-              raise SystemExit("GoldHEN Detour.c restore-size patch context changed")
-          source.write_text(text.replace(old, new))
-          if new not in source.read_text():
-              raise SystemExit("GoldHEN Detour.c restore-size patch was not applied")
-          print("Applied GoldHEN x32 detour restore-size safety fix")
+          pattern = r"RestoreSize\\s*=\\s*This->StubSize\\s*-\\s*sizeof\\(This->JumpInstructions32\\);"
+          replacement = "RestoreSize = This->StubSize - sizeof(This->JumpInstructions64);"
+          patched, count = re.subn(pattern, replacement, text)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one x32 restore-size expression, found {count}")
+          source.write_text(patched)
+          print("Patched GoldHEN x32 detour restoration length")
           PY
 
       - name: Download Dear ImGui
