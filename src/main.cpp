@@ -2,6 +2,7 @@
 #include "imgui_impl_orbis_pad.h"
 #include "placeholder_menu.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -69,41 +70,67 @@ namespace {
         }
 
         fprintf(file,
-                "game_frame_callback_seen=%d renderer=NOT_IMPLEMENTED shutdown_handler=NOT_IMPLEMENTED\n",
+                "game_frame_callback_seen=%d renderer=NOT_IMPLEMENTED shutdown_handler=IMPLEMENTED\n",
                 g_frame_count > 0 ? 1 : 0);
         fprintf(file, "log_path=%s\n", kDiagnosticPath);
         fflush(file);
         fclose(file);
     }
+
+    void InitializePlugin() {
+        if (ImGui::GetCurrentContext() == nullptr) {
+            IMGUI_CHECKVERSION();
+            ImGui::CreateContext();
+        }
+
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(1920.0f, 1080.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+
+        ImGui::StyleColorsDark();
+        g_pad_opened = ImGui_ImplOrbisPad::Init(1, 0);
+
+        // Build the CPU-side font atlas. A renderer must still upload it
+        // and assign a valid texture ID before the atlas can be displayed.
+        unsigned char* font_pixels = nullptr;
+        int font_width = 0;
+        int font_height = 0;
+        io.Fonts->GetTexDataAsRGBA32(&font_pixels, &font_width, &font_height);
+
+        g_prx_initialized = ImGui::GetCurrentContext() != nullptr;
+        g_last_report_time = time(nullptr);
+        WriteDiagnostic("MODULE_START");
+    }
 }
 
-extern "C" __attribute__((constructor)) void PRX_Initialize() {
-    if (ImGui::GetCurrentContext() == nullptr) {
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
+// GoldHEN's PRX CRT calls module_start through the _init entry point.
+extern "C" int module_start(size_t args, const void* argp) {
+    (void)args;
+    (void)argp;
+
+    if (!g_prx_initialized) InitializePlugin();
+    return g_prx_initialized ? 0 : -1;
+}
+
+// GoldHEN's PRX CRT calls module_stop through the _fini entry point.
+extern "C" int module_stop(size_t args, const void* argp) {
+    (void)args;
+    (void)argp;
+
+    WriteDiagnostic("MODULE_STOP");
+    ImGui_ImplOrbisPad::Shutdown();
+
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::DestroyContext();
     }
 
-    ImGuiIO& io = ImGui::GetIO();
-    io.DisplaySize = ImVec2(1920.0f, 1080.0f);
-    io.DeltaTime = 1.0f / 60.0f;
-
-    ImGui::StyleColorsDark();
-    g_pad_opened = ImGui_ImplOrbisPad::Init(1, 0);
-
-    // Build the CPU-side font atlas now. A renderer must still upload it
-    // and assign a valid texture ID before the atlas can be displayed.
-    unsigned char* font_pixels = nullptr;
-    int font_width = 0;
-    int font_height = 0;
-    io.Fonts->GetTexDataAsRGBA32(&font_pixels, &font_width, &font_height);
-
-    g_prx_initialized = ImGui::GetCurrentContext() != nullptr;
-    g_last_report_time = time(nullptr);
-    WriteDiagnostic("PRX_INITIALIZED");
+    g_pad_opened = false;
+    g_prx_initialized = false;
+    return 0;
 }
 
-// Call once from the eventual game-frame/render callback. This builds
-// ImGui draw data; a renderer still has to submit it to the game's GPU.
+// Call once from a future game-frame/render callback. This builds ImGui
+// draw data only; a renderer must still submit it to the game's GPU.
 extern "C" void PRX_MenuFrame() {
     if (ImGui::GetCurrentContext() == nullptr) {
         const time_t now = time(nullptr);
