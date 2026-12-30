@@ -3,14 +3,28 @@
 #include "placeholder_menu.h"
 #include "frame_hook.h"
 
+#include <orbis/libkernel.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <time.h>
+#include <errno.h>
+#include <string.h>
+#include <unistd.h>
 #include <sys/stat.h>
 
 namespace {
-    const char* kDiagnosticPath =
+    const char* kPrimaryDiagnosticPath =
         "/data/GoldHEN/tmp/imgui_prx_diagnostics.log";
+    const char* kFallbackDiagnosticPath =
+        "/data/GoldHEN/imgui_prx_diagnostics.log";
+
+    char g_active_diagnostic_path[160] = {};
+    pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
+    pthread_t g_diagnostic_thread = {};
+    volatile int g_diagnostic_thread_running = 0;
+    bool g_diagnostic_thread_started = false;
+    volatile int g_diagnostic_stage = 0;
 
     time_t g_last_report_time = 0;
     unsigned long long g_frame_count = 0;
@@ -21,14 +35,65 @@ namespace {
     uint32_t g_last_display_buffer_index = 0xFFFFFFFFu;
     ImGui_ImplOrbisPad::InputState g_last_pad_state = {};
 
+    void SendPluginNotification(const char* message) {
+        OrbisNotificationRequest request = {};
+        request.type = SystemNotificationWithText;
+        snprintf(request.message, sizeof(request.message), "%s", message);
+        sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
+    }
+
+    bool MakeDiagnosticDirectories() {
+        if (mkdir("/data/GoldHEN", 0777) != 0 && errno != EEXIST) {
+            return false;
+        }
+        if (mkdir("/data/GoldHEN/tmp", 0777) != 0 && errno != EEXIST) {
+            return false;
+        }
+        return true;
+    }
+
     FILE* OpenDiagnosticLog() {
-        mkdir("/data/GoldHEN/tmp", 0777);
-        return fopen(kDiagnosticPath, "a");
+        if (g_active_diagnostic_path[0] == '\0') return nullptr;
+        return fopen(g_active_diagnostic_path, "a");
+    }
+
+    bool StartDiagnosticSession() {
+        pthread_mutex_lock(&g_log_mutex);
+
+        MakeDiagnosticDirectories();
+        FILE* file = fopen(kPrimaryDiagnosticPath, "w");
+        if (file != nullptr) {
+            snprintf(g_active_diagnostic_path, sizeof(g_active_diagnostic_path),
+                     "%s", kPrimaryDiagnosticPath);
+        } else {
+            file = fopen(kFallbackDiagnosticPath, "w");
+            if (file != nullptr) {
+                snprintf(g_active_diagnostic_path, sizeof(g_active_diagnostic_path),
+                         "%s", kFallbackDiagnosticPath);
+            }
+        }
+
+        if (file != nullptr) {
+            fprintf(file, "=== IMGUI PRX SESSION START ===\n");
+            fprintf(file, "time=%lld\n", static_cast<long long>(time(nullptr)));
+            fprintf(file, "pid=%d\n", static_cast<int>(getpid()));
+            fprintf(file, "log_path=%s\n", g_active_diagnostic_path);
+            fprintf(file, "stage=plugin_load_entered\n");
+            fflush(file);
+            fclose(file);
+        }
+
+        pthread_mutex_unlock(&g_log_mutex);
+        return file != nullptr;
     }
 
     void WriteDiagnostic(const char* reason) {
+        pthread_mutex_lock(&g_log_mutex);
         FILE* file = OpenDiagnosticLog();
-        if (file == nullptr) return;
+        if (file == nullptr) {
+            pthread_mutex_unlock(&g_log_mutex);
+            return;
+        }
 
         const time_t now = time(nullptr);
         const bool has_context = ImGui::GetCurrentContext() != nullptr;
@@ -36,8 +101,9 @@ namespace {
             has_context ? ImGui::GetDrawData() : nullptr;
 
         fprintf(file, "\n=== IMGUI PRX DIAGNOSTIC ===\n");
-        fprintf(file, "time=%lld reason=%s\n",
-                static_cast<long long>(now), reason);
+        fprintf(file, "time=%lld reason=%s stage=%d\n",
+                static_cast<long long>(now), reason,
+                __atomic_load_n(&g_diagnostic_stage, __ATOMIC_RELAXED));
         fprintf(file,
                 "prx_initialized=%d pad_initialized=%d pad_open=%d pad_connected=%d\n",
                 g_prx_initialized ? 1 : 0,
@@ -52,7 +118,7 @@ namespace {
         fprintf(file, "imgui_context=%d menu_open=%d frames=%llu\n",
                 has_context ? 1 : 0,
                 (has_context && PlaceholderMenu::IsOpen()) ? 1 : 0,
-                g_frame_count);
+                __atomic_load_n(&g_frame_count, __ATOMIC_RELAXED));
 
         if (has_context) {
             const ImGuiIO& io = ImGui::GetIO();
@@ -75,29 +141,78 @@ namespace {
 
         fprintf(file,
                 "game_frame_callback_seen=%d frame_hook_active=%d display_buffer_index=%u renderer=NOT_IMPLEMENTED\n",
-                g_frame_count > 0 ? 1 : 0,
+                __atomic_load_n(&g_frame_count, __ATOMIC_RELAXED) > 0 ? 1 : 0,
                 PRX_FrameHookIsInstalled() ? 1 : 0,
                 g_last_display_buffer_index);
-        fprintf(file, "log_path=%s\n", kDiagnosticPath);
+        fprintf(file, "log_path=%s\n", g_active_diagnostic_path);
         fflush(file);
         fclose(file);
+        pthread_mutex_unlock(&g_log_mutex);
+    }
+
+    void* DiagnosticWorker(void*) {
+        while (__atomic_load_n(&g_diagnostic_thread_running, __ATOMIC_ACQUIRE)) {
+            sleep(5);
+            if (!__atomic_load_n(&g_diagnostic_thread_running, __ATOMIC_ACQUIRE))
+                break;
+
+            pthread_mutex_lock(&g_log_mutex);
+            FILE* file = OpenDiagnosticLog();
+            if (file != nullptr) {
+                fprintf(file,
+                        "HEARTBEAT time=%lld stage=%d frames=%llu hook=%d prx_initialized=%d\n",
+                        static_cast<long long>(time(nullptr)),
+                        __atomic_load_n(&g_diagnostic_stage, __ATOMIC_RELAXED),
+                        __atomic_load_n(&g_frame_count, __ATOMIC_RELAXED),
+                        PRX_FrameHookIsInstalled() ? 1 : 0,
+                        g_prx_initialized ? 1 : 0);
+                fflush(file);
+                fclose(file);
+            }
+            pthread_mutex_unlock(&g_log_mutex);
+        }
+        return nullptr;
+    }
+
+    void StartDiagnosticWorker() {
+        __atomic_store_n(&g_diagnostic_thread_running, 1, __ATOMIC_RELEASE);
+        const int result = pthread_create(
+            &g_diagnostic_thread, nullptr, DiagnosticWorker, nullptr);
+        if (result == 0) {
+            g_diagnostic_thread_started = true;
+            WriteDiagnostic("DIAGNOSTIC_WORKER_STARTED");
+        } else {
+            __atomic_store_n(&g_diagnostic_thread_running, 0, __ATOMIC_RELEASE);
+            WriteDiagnostic("DIAGNOSTIC_WORKER_START_FAILED");
+        }
+    }
+
+    void StopDiagnosticWorker() {
+        if (!g_diagnostic_thread_started) return;
+        __atomic_store_n(&g_diagnostic_thread_running, 0, __ATOMIC_RELEASE);
+        pthread_join(g_diagnostic_thread, nullptr);
+        g_diagnostic_thread_started = false;
+        WriteDiagnostic("DIAGNOSTIC_WORKER_STOPPED");
     }
 
     void InitializePlugin() {
+        __atomic_store_n(&g_diagnostic_stage, 2, __ATOMIC_RELEASE);
+        WriteDiagnostic("IMGUI_CONTEXT_CREATE_BEGIN");
         if (ImGui::GetCurrentContext() == nullptr) {
             IMGUI_CHECKVERSION();
             ImGui::CreateContext();
         }
+        WriteDiagnostic("IMGUI_CONTEXT_CREATE_COMPLETE");
 
         ImGuiIO& io = ImGui::GetIO();
         io.DisplaySize = ImVec2(1920.0f, 1080.0f);
         io.DeltaTime = 1.0f / 60.0f;
-
         ImGui::StyleColorsDark();
-        g_pad_opened = ImGui_ImplOrbisPad::Init(1, 0);
 
-        // Build the CPU-side font atlas. A renderer must still upload it
-        // and assign a valid texture ID before the atlas can be displayed.
+        WriteDiagnostic("CONTROLLER_INIT_BEGIN");
+        g_pad_opened = ImGui_ImplOrbisPad::Init(1, 0);
+        WriteDiagnostic("CONTROLLER_INIT_COMPLETE");
+
         unsigned char* font_pixels = nullptr;
         int font_width = 0;
         int font_height = 0;
@@ -105,6 +220,7 @@ namespace {
 
         g_prx_initialized = ImGui::GetCurrentContext() != nullptr;
         g_last_report_time = time(nullptr);
+        __atomic_store_n(&g_diagnostic_stage, 5, __ATOMIC_RELEASE);
         WriteDiagnostic("PLUGIN_INITIALIZED");
     }
 
@@ -120,7 +236,6 @@ namespace {
     }
 }
 
-// GoldHEN's module lifecycle is kept separate from the plugin callbacks.
 extern "C" int module_start(size_t args, const void* argp) {
     (void)args;
     (void)argp;
@@ -130,6 +245,7 @@ extern "C" int module_start(size_t args, const void* argp) {
 extern "C" int module_stop(size_t args, const void* argp) {
     (void)args;
     (void)argp;
+    StopDiagnosticWorker();
     PRX_FrameHookRemove();
     ShutdownPlugin();
     return 0;
@@ -146,16 +262,40 @@ extern "C" __attribute__((visibility("default")))
 int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc;
     (void)argv;
+
+    const bool log_started = StartDiagnosticSession();
+    if (!log_started) {
+        SendPluginNotification("imgui_prx: PRX loaded, diagnostic file could not be opened");
+        return -1;
+    }
+
+    __atomic_store_n(&g_diagnostic_stage, 1, __ATOMIC_RELEASE);
+    WriteDiagnostic("PLUGIN_LOAD_ENTERED");
+    StartDiagnosticWorker();
+    SendPluginNotification("imgui_prx: PRX loaded; diagnostics started");
+
     if (!g_prx_initialized) InitializePlugin();
     if (!g_prx_initialized) {
+        __atomic_store_n(&g_diagnostic_stage, 8, __ATOMIC_RELEASE);
         WriteDiagnostic("PLUGIN_LOAD_INIT_FAILED");
+        SendPluginNotification("imgui_prx: initialization failed; check diagnostic log");
         return -1;
     }
+
+    __atomic_store_n(&g_diagnostic_stage, 6, __ATOMIC_RELEASE);
+    WriteDiagnostic("FRAME_HOOK_INSTALL_BEGIN");
+    SendPluginNotification("imgui_prx: initialized; installing frame callback");
+
     if (!PRX_FrameHookInstall()) {
+        __atomic_store_n(&g_diagnostic_stage, 9, __ATOMIC_RELEASE);
         WriteDiagnostic("FRAME_HOOK_INSTALL_FAILED");
+        SendPluginNotification("imgui_prx: frame callback install failed");
         return -1;
     }
+
+    __atomic_store_n(&g_diagnostic_stage, 7, __ATOMIC_RELEASE);
     WriteDiagnostic("PLUGIN_LOAD_FRAME_HOOK_INSTALLED");
+    SendPluginNotification("imgui_prx: active; diagnostic logging running");
     return 0;
 }
 
@@ -163,19 +303,19 @@ extern "C" __attribute__((visibility("default")))
 int32_t plugin_unload(int32_t argc, const char* argv[]) {
     (void)argc;
     (void)argv;
+    WriteDiagnostic("PLUGIN_UNLOAD_ENTERED");
+    StopDiagnosticWorker();
     PRX_FrameHookRemove();
     ShutdownPlugin();
     return 0;
 }
 
-// Call once from a future game-frame/render callback. This builds ImGui
-// draw data only; a renderer must still submit it to the game's GPU.
 extern "C" void PRX_MenuFrame(uint32_t display_buffer_index) {
     g_last_display_buffer_index = display_buffer_index;
     if (ImGui::GetCurrentContext() == nullptr) {
         const time_t now = time(nullptr);
         if (g_last_report_time == 0 ||
-            difftime(now, g_last_report_time) >= 60.0) {
+            difftime(now, g_last_report_time) >= 30.0) {
             WriteDiagnostic("IMGUI_CONTEXT_MISSING");
             g_last_report_time = now;
         }
@@ -191,7 +331,7 @@ extern "C" void PRX_MenuFrame(uint32_t display_buffer_index) {
     ImGui::NewFrame();
     PlaceholderMenu::Draw(g_last_pad_state);
     ImGui::Render();
-    ++g_frame_count;
+    __atomic_add_fetch(&g_frame_count, 1ULL, __ATOMIC_RELAXED);
 
     if (!g_first_draw_data_reported) {
         g_first_draw_data_reported = true;
@@ -200,8 +340,8 @@ extern "C" void PRX_MenuFrame(uint32_t display_buffer_index) {
 
     const time_t now = time(nullptr);
     if (g_last_report_time == 0 ||
-        difftime(now, g_last_report_time) >= 60.0) {
-        WriteDiagnostic("60_SECOND_HEARTBEAT");
+        difftime(now, g_last_report_time) >= 30.0) {
+        WriteDiagnostic("FRAME_CALLBACK_HEARTBEAT");
         g_last_report_time = now;
     }
 }
