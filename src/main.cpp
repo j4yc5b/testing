@@ -8,7 +8,6 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <time.h>
-#include <errno.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -18,6 +17,8 @@ namespace {
         "/data/GoldHEN/tmp/imgui_prx_diagnostics.log";
     const char* kFallbackDiagnosticPath =
         "/data/GoldHEN/imgui_prx_diagnostics.log";
+    const char* kRootFallbackDiagnosticPath =
+        "/data/imgui_prx_diagnostics.log";
 
     char g_active_diagnostic_path[160] = {};
     pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -42,14 +43,11 @@ namespace {
         sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
     }
 
-    bool MakeDiagnosticDirectories() {
-        if (mkdir("/data/GoldHEN", 0777) != 0 && errno != EEXIST) {
-            return false;
-        }
-        if (mkdir("/data/GoldHEN/tmp", 0777) != 0 && errno != EEXIST) {
-            return false;
-        }
-        return true;
+    void MakeDiagnosticDirectories() {
+        // Treat EEXIST and filesystem-specific mkdir behavior uniformly:
+        // the fopen attempts below determine whether a location is usable.
+        (void)mkdir("/data/GoldHEN", 0777);
+        (void)mkdir("/data/GoldHEN/tmp", 0777);
     }
 
     FILE* OpenDiagnosticLog() {
@@ -70,6 +68,12 @@ namespace {
             if (file != nullptr) {
                 snprintf(g_active_diagnostic_path, sizeof(g_active_diagnostic_path),
                          "%s", kFallbackDiagnosticPath);
+            } else {
+                file = fopen(kRootFallbackDiagnosticPath, "w");
+                if (file != nullptr) {
+                    snprintf(g_active_diagnostic_path, sizeof(g_active_diagnostic_path),
+                             "%s", kRootFallbackDiagnosticPath);
+                }
             }
         }
 
@@ -160,12 +164,11 @@ namespace {
             FILE* file = OpenDiagnosticLog();
             if (file != nullptr) {
                 fprintf(file,
-                        "HEARTBEAT time=%lld stage=%d frames=%llu hook=%d prx_initialized=%d\n",
+                        "HEARTBEAT time=%lld stage=%d frames=%llu hook=%d\n",
                         static_cast<long long>(time(nullptr)),
                         __atomic_load_n(&g_diagnostic_stage, __ATOMIC_RELAXED),
                         __atomic_load_n(&g_frame_count, __ATOMIC_RELAXED),
-                        PRX_FrameHookIsInstalled() ? 1 : 0,
-                        g_prx_initialized ? 1 : 0);
+                        PRX_FrameHookIsInstalled() ? 1 : 0);
                 fflush(file);
                 fclose(file);
             }
