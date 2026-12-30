@@ -27,22 +27,6 @@ namespace {
         return sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
     }
 
-    static const char kUnloadPath[] =
-        "/data/GoldHEN/tmp/imgui_prx_unload.txt";
-    static const char kUnloadLine[] =
-        "imgui_prx_diag: plugin_unload reached; clean unload callback executed\n";
-
-    void create_unload_diagnostic() {
-        (void)sceKernelMkdir(kLogDirectory, 0777);
-        const int32_t fd = sceKernelOpen(kUnloadPath, 0x200 | 0x001, 0777);
-        if (fd < 0) {
-            return;
-        }
-
-        (void)sceKernelWrite(fd, kUnloadLine, sizeof(kUnloadLine) - 1);
-        (void)sceKernelClose(fd);
-    }
-
     // Use the GoldHEN plugin-loader's documented kernel-file API pattern.
     // Do not use fopen/fwrite here: GoldHEN's own plugin_loader source
     // explicitly comments that its fopen write attempt does not work.
@@ -95,7 +79,6 @@ extern "C" {
     attr_public int32_t plugin_unload(int32_t argc, const char* argv[]) {
         (void)argc;
         (void)argv;
-        create_unload_diagnostic();
         return 0;
     }
 
