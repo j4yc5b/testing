@@ -56,6 +56,12 @@ jobs:
           make -C third_party/opengnm CC=clang AR=llvm-ar lib
           test -s third_party/opengnm/libopengnm.a
 
+      - name: Download GoldHEN Plugin SDK
+        run: |
+          mkdir -p third_party
+          git clone https://github.com/GoldHEN/GoldHEN_Plugins_SDK third_party/GoldHEN_Plugins_SDK
+          git -C third_party/GoldHEN_Plugins_SDK checkout bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7
+
       - name: Download Dear ImGui
         run: |
           mkdir -p third_party
@@ -78,9 +84,9 @@ jobs:
             echo "ELF has no usable entry point."
             exit 1
           fi
-          for SYMBOL in _init module_start module_stop; do
+          for SYMBOL in _init module_start module_stop plugin_load plugin_unload PRX_FrameHookInstall PRX_FrameHookRemove PRX_MenuFrame; do
             if ! readelf -Ws build/imgui_prx.elf | awk -v sym="$SYMBOL" '$7 != "UND" && $8 == sym {found=1} END {exit !found}'; then
-              echo "Required PRX lifecycle symbol missing: $SYMBOL"
+              echo "Required PRX/plugin/frame symbol missing: $SYMBOL"
               exit 1
             fi
           done
