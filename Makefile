@@ -27,7 +27,7 @@ IMGUI_SOURCES := \
     $(IMGUI_DIR)/imgui_tables.cpp \
     $(IMGUI_DIR)/imgui_widgets.cpp
 
-SOURCES := src/main.cpp src/imgui_impl_orbis_pad.cpp $(IMGUI_SOURCES)
+SOURCES := src/main.cpp src/renderer_discovery.cpp src/imgui_impl_orbis_pad.cpp $(IMGUI_SOURCES)
 OBJECTS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(SOURCES))
 
 .PHONY: all clean check
