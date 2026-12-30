@@ -3,6 +3,7 @@
 #include "Common.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 
 extern "C" void PRX_MenuFrame(uint32_t display_buffer_index);
 
@@ -36,8 +37,8 @@ extern "C" int32_t sceGnmSubmitAndFlipCommandBuffers_hook(
     int64_t flip_arg
 ) {
     if (__atomic_load_n(&g_hook_installed, __ATOMIC_ACQUIRE) != 0) {
-        // Runs on the game's existing submit/flip path. This updates input
-        // and ImGui draw data without changing the game's command buffers.
+        // Keep this callback non-invasive: it generates ImGui draw data but
+        // does not change the game's submitted command buffers.
         PRX_MenuFrame(display_buffer_index);
     }
 
@@ -56,7 +57,10 @@ extern "C" bool PRX_FrameHookInstall(void) {
         return true;
     }
 
-    Detour_Construct(&Detour_sceGnmSubmitAndFlipCommandBuffers, DetourMode_x64);
+    // GoldHEN's own frame_logger plugin uses HOOK32 for this exact symbol.
+    // Its detour helper recognizes the common x64 import-jump stub and
+    // follows it to the real implementation before installing the hook.
+    Detour_Construct(&Detour_sceGnmSubmitAndFlipCommandBuffers, DetourMode_x32);
     void* trampoline = Detour_DetourFunction(
         &Detour_sceGnmSubmitAndFlipCommandBuffers,
         reinterpret_cast<uint64_t>(sceGnmSubmitAndFlipCommandBuffers),
@@ -64,7 +68,19 @@ extern "C" bool PRX_FrameHookInstall(void) {
     );
 
     if (trampoline == nullptr) {
+        // Detour_Destroy handles the partially initialized stub. The SDK's
+        // Detour implementation can leave its auxiliary trampoline allocated
+        // after a failed install, so release it according to the final mode.
+        void* auxiliary = Detour_sceGnmSubmitAndFlipCommandBuffers.TrampolinePtr;
+        const DetourMode mode = Detour_sceGnmSubmitAndFlipCommandBuffers.Mode;
         Detour_Destroy(&Detour_sceGnmSubmitAndFlipCommandBuffers);
+        if (auxiliary != nullptr) {
+            if (mode == DetourMode_x64) {
+                sceKernelMunmap(auxiliary, 14);
+            } else {
+                free(auxiliary);
+            }
+        }
         return false;
     }
 
@@ -77,7 +93,20 @@ extern "C" void PRX_FrameHookRemove(void) {
         return;
     }
 
+    void* auxiliary = Detour_sceGnmSubmitAndFlipCommandBuffers.TrampolinePtr;
+    const DetourMode mode = Detour_sceGnmSubmitAndFlipCommandBuffers.Mode;
     Detour_Destroy(&Detour_sceGnmSubmitAndFlipCommandBuffers);
+
+    // GoldHEN SDK Detour_Destroy releases StubPtr but does not release the
+    // separate TrampolinePtr allocation.
+    if (auxiliary != nullptr) {
+        if (mode == DetourMode_x64) {
+            sceKernelMunmap(auxiliary, 14);
+        } else {
+            free(auxiliary);
+        }
+    }
+    Detour_Construct(&Detour_sceGnmSubmitAndFlipCommandBuffers, DetourMode_x32);
 }
 
 extern "C" bool PRX_FrameHookIsInstalled(void) {
