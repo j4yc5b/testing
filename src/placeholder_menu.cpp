@@ -2,42 +2,62 @@
 
 #include "imgui.h"
 
+#include <time.h>
+
 namespace {
     bool g_open = false;
     bool g_open_combo_latched = false;
-    float g_circle_hold_time = 0.0f;
+    bool g_circle_hold_active = false;
+    struct timespec g_circle_hold_started = {};
+
+    bool ElapsedAtLeast500Ms(const struct timespec& now) {
+        const int64_t seconds =
+            static_cast<int64_t>(now.tv_sec) -
+            static_cast<int64_t>(g_circle_hold_started.tv_sec);
+        const int64_t nanoseconds =
+            seconds * 1000000000LL +
+            static_cast<int64_t>(now.tv_nsec) -
+            static_cast<int64_t>(g_circle_hold_started.tv_nsec);
+        return nanoseconds >= 500000000LL;
+    }
 }
 
 bool PlaceholderMenu::IsOpen() {
     return g_open;
 }
 
-void PlaceholderMenu::Draw() {
-    const bool down = ImGui::IsKeyDown(ImGuiKey_GamepadDpadDown);
-    const bool cross = ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown);
-    const bool open_chord = down && cross;
+void PlaceholderMenu::Draw(const ImGui_ImplOrbisPad::InputState& input) {
+    if (input.valid && input.connected) {
+        const bool open_chord = input.down && input.cross;
 
-    // Track the chord until it is released, but only use it to open a
-    // closed menu. While open, Down and Cross remain normal navigation keys.
-    if (open_chord && !g_open_combo_latched) {
-        g_open_combo_latched = true;
-        if (!g_open) {
-            g_open = true;
+        // Keep the chord latched until a valid sample confirms release.
+        // It only opens a closed menu; it never resets an open menu.
+        if (open_chord && !g_open_combo_latched) {
+            g_open_combo_latched = true;
+            if (!g_open) g_open = true;
+        }
+        if (!input.down || !input.cross) {
+            g_open_combo_latched = false;
         }
     }
-    if (!down || !cross) {
-        g_open_combo_latched = false;
-    }
 
-    // Circle must be held continuously for 500 ms while the menu is open.
-    if (g_open && ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight)) {
-        g_circle_hold_time += ImGui::GetIO().DeltaTime;
-        if (g_circle_hold_time >= 0.5f) {
+    // Invalid reads/disconnects cancel the hold. This prevents a stale
+    // Circle state from closing the menu after input has been lost.
+    if (!input.valid || !input.connected || !input.circle) {
+        g_circle_hold_active = false;
+    } else if (g_open) {
+        struct timespec now = {};
+        if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+            g_circle_hold_active = false;
+        } else if (!g_circle_hold_active) {
+            g_circle_hold_started = now;
+            g_circle_hold_active = true;
+        } else if (ElapsedAtLeast500Ms(now)) {
             g_open = false;
-            g_circle_hold_time = 0.0f;
+            g_circle_hold_active = false;
         }
     } else {
-        g_circle_hold_time = 0.0f;
+        g_circle_hold_active = false;
     }
 
     if (!g_open) return;
