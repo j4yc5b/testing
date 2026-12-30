@@ -94,24 +94,24 @@ void Run(bool controllerConnected) {
     OrbisKernelSwVersion sw = {};
     sw.Size = sizeof(sw);
     const int32_t swResult = sceKernelGetSystemSwVersion(&sw);
-    WriteText(fd, "SYSTEM AND PROCESS:\\n");
-    WriteFormat(fd, "  firmware_query=%s result=%d version_string=%s version=0x%08X\\n",
+    WriteText(fd, "SYSTEM AND PROCESS:\n");
+    WriteFormat(fd, "  firmware_query=%s result=%d version_string=%s version=0x%08X\n",
                 swResult == 0 ? "OK" : "FAILED", swResult,
                 sw.VersionString[0] ? sw.VersionString : "UNKNOWN", sw.Version);
     const pid_t processId = getpid();
-    WriteFormat(fd, "  process_id=%d\\n", static_cast<int>(processId));
+    WriteFormat(fd, "  process_id=%d\n", static_cast<int>(processId));
     OrbisAppInfo appInfo = {};
     const int32_t appResult = sceKernelGetAppInfo(processId, &appInfo);
-    WriteFormat(fd, "  app_info_query=%s result=%d title_id=%s\\n",
+    WriteFormat(fd, "  app_info_query=%s result=%d title_id=%s\n",
                 appResult == 0 ? "OK" : "FAILED", appResult,
                 appResult == 0 && appInfo.TitleId[0] ? appInfo.TitleId : "UNKNOWN");
-    WriteFormat(fd, "  controller_backend=%s\\n",
+    WriteFormat(fd, "  controller_backend=%s\n",
                 controllerConnected ? "CONNECTED" : "NOT_CONNECTED_OR_UNAVAILABLE");
     size_t flexibleMemory = 0;
     const int32_t memoryResult = sceKernelAvailableFlexibleMemorySize(&flexibleMemory);
-    WriteFormat(fd, "  flexible_memory_query=%s result=%d available_bytes=%zu\\n",
+    WriteFormat(fd, "  flexible_memory_query=%s result=%d available_bytes=%zu\n",
                 memoryResult == 0 ? "OK" : "FAILED", memoryResult, flexibleMemory);
-    WriteFormat(fd, "  cpu_frequency_query_hz=%d\\n", sceKernelGetCpuFrequency());
+    WriteFormat(fd, "  cpu_frequency_query_hz=%d\n", sceKernelGetCpuFrequency());
 
     OrbisKernelModule modules[kMaxModules] = {};
     size_t moduleCount = 0;
