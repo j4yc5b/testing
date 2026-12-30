@@ -200,7 +200,7 @@ void Run(bool controllerConnected) {
     WriteText(fd, "  SAFE_NEXT_STEP=REVIEW_MODULE_AND_EXPORT_RESULTS\n");
     WriteText(fd, "\nNOTE: A loaded library or exported symbol does not prove GTA V calls it for frame presentation.\n");
 
-    WriteText(fd, "\\nSTATUS: snapshot complete; next refresh in approximately 30 seconds.\\n");
+    WriteText(fd, "\nSTATUS: snapshot complete; next refresh in approximately 30 seconds.\n");
     sceKernelClose(fd);
 }
 
