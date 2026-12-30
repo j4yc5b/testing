@@ -286,7 +286,7 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
 
     // Reuse the file created by module_start; only create it here if the
     // loader entered plugin_load without the normal module_start callback.
-    bool log_started = g_active_diagnostic_path[0] != '\\0';
+    bool log_started = g_active_diagnostic_path[0] != '\0';
     if (!log_started) {
         log_started = StartDiagnosticSession();
     }
