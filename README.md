@@ -17,7 +17,7 @@ The project now includes an initial OpenOrbis DualShock 4 backend:
 
 The initial lifecycle uses user ID `1` and controller index `0`. If the active PS4 account has a different user ID, the caller must pass the correct ID to `ImGui_ImplOrbisPad::Init(user_id, controller_index)`.
 
-**Important:** The backend is implemented, but it is not yet connected to a GTA V frame/render callback. The current bootstrap initializes the controller backend; a future renderer/frame integration must call `ImGui_ImplOrbisPad::NewFrame()` every frame for live input to reach the UI.
+**Important:** The backend is implemented, but it is not yet connected to a GTA V frame/render callback. The PRX initializes Dear ImGui and the controller backend through a C++ constructor. OpenOrbis `crtlib.o` supplies the actual `module_start`/`module_stop` entry points; the project's source must not redefine them. A future renderer/frame integration must call `ImGui_ImplOrbisPad::NewFrame()` every frame for live input to reach the UI. The stock `crtlib.o` stop stub does not run C++ destructors, so explicit controller/context cleanup still needs a proper unload lifecycle integration.
 
 ## Remaining requirements
 
@@ -27,7 +27,7 @@ A PS4-compatible renderer is still required. It must take Dear ImGui's draw data
 
 - Dear ImGui core: `imgui.cpp`, `imgui_draw.cpp`, `imgui_tables.cpp`, and `imgui_widgets.cpp`.
 - The OpenOrbis DualShock 4 input backend in `src/imgui_impl_orbis_pad.cpp`.
-- A minimal PRX lifecycle entry point.
+- Constructor-based PRX initialization, called by OpenOrbis `crtlib.o` during module startup.
 - A final `build/imgui_prx.prx` library using OpenOrbis `create-fself --lib`.
 
 **Current limitation:** This is still a compile/link bootstrap, not a finished in-game menu. Dear ImGui does not automatically draw to the PS4 screen. The renderer and GTA V frame integration are not implemented yet. A successful PRX build will prove that the module, ImGui core, and controller backend compile and link; it will not mean a menu is visible in-game or that controller input is being polled every frame.
