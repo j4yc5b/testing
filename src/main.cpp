@@ -5,31 +5,20 @@
 #include <stdio.h>
 #include <time.h>
 
-// OpenOrbis crtlib.o supplies module_start/module_stop. Its module_start
-// walks the ELF init array, so initialize this PRX from a constructor
-// instead of defining duplicate module entry points here.
-
 namespace {
-    const char* kDiagnosticPaths[] = {
-        "/data/GoldHEN/tmp/imgui_prx_diagnostics.log"
-    };
+    const char* kDiagnosticPath =
+        "/data/GoldHEN/tmp/imgui_prx_diagnostics.log";
 
     time_t g_last_report_time = 0;
     unsigned long long g_frame_count = 0;
     bool g_prx_initialized = false;
-    bool g_pad_initialized = false;
-    const char* g_log_path = nullptr;
+    bool g_pad_opened = false;
+    bool g_first_frame_reported = false;
+    bool g_first_draw_data_reported = false;
+    ImGui_ImplOrbisPad::InputState g_last_pad_state = {};
 
     FILE* OpenDiagnosticLog() {
-        for (unsigned int i = 0;
-             i < sizeof(kDiagnosticPaths) / sizeof(kDiagnosticPaths[0]); ++i) {
-            FILE* file = fopen(kDiagnosticPaths[i], "a");
-            if (file != nullptr) {
-                g_log_path = kDiagnosticPaths[i];
-                return file;
-            }
-        }
-        return nullptr;
+        return fopen(kDiagnosticPath, "a");
     }
 
     void WriteDiagnostic(const char* reason) {
@@ -44,10 +33,17 @@ namespace {
         fprintf(file, "\n=== IMGUI PRX DIAGNOSTIC ===\n");
         fprintf(file, "time=%lld reason=%s\n",
                 static_cast<long long>(now), reason);
-        fprintf(file, "prx_initialized=%d pad_initialized=%d pad_connected=%d\n",
+        fprintf(file,
+                "prx_initialized=%d pad_initialized=%d pad_open=%d pad_connected=%d\n",
                 g_prx_initialized ? 1 : 0,
-                g_pad_initialized ? 1 : 0,
+                ImGui_ImplOrbisPad::IsInitialized() ? 1 : 0,
+                g_pad_opened ? 1 : 0,
                 ImGui_ImplOrbisPad::IsConnected() ? 1 : 0);
+        fprintf(file,
+                "pad_sample_valid=%d pad_last_error=%d pad_read_failures=%llu\n",
+                g_last_pad_state.valid ? 1 : 0,
+                g_last_pad_state.last_error,
+                static_cast<unsigned long long>(g_last_pad_state.read_failures));
         fprintf(file, "imgui_context=%d menu_open=%d frames=%llu\n",
                 has_context ? 1 : 0,
                 (has_context && PlaceholderMenu::IsOpen()) ? 1 : 0,
@@ -72,11 +68,10 @@ namespace {
             fprintf(file, "draw_data=unavailable\n");
         }
 
-        // This project currently generates ImGui draw data but has no
-        // GTA V frame hook or graphics renderer connected yet.
-        fprintf(file, "game_frame_callback_seen=%d renderer=NOT_IMPLEMENTED\n",
+        fprintf(file,
+                "game_frame_callback_seen=%d renderer=NOT_IMPLEMENTED shutdown_handler=NOT_IMPLEMENTED\n",
                 g_frame_count > 0 ? 1 : 0);
-        fprintf(file, "log_path=%s\n", g_log_path ? g_log_path : "unknown");
+        fprintf(file, "log_path=%s\n", kDiagnosticPath);
         fflush(file);
         fclose(file);
     }
@@ -93,15 +88,22 @@ extern "C" __attribute__((constructor)) void PRX_Initialize() {
     io.DeltaTime = 1.0f / 60.0f;
 
     ImGui::StyleColorsDark();
-    g_pad_initialized = ImGui_ImplOrbisPad::Init(1, 0);
+    g_pad_opened = ImGui_ImplOrbisPad::Init(1, 0);
+
+    // Build the CPU-side font atlas now. A renderer must still upload it
+    // and assign a valid texture ID before the atlas can be displayed.
+    unsigned char* font_pixels = nullptr;
+    int font_width = 0;
+    int font_height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&font_pixels, &font_width, &font_height);
+
     g_prx_initialized = ImGui::GetCurrentContext() != nullptr;
     g_last_report_time = time(nullptr);
     WriteDiagnostic("PRX_INITIALIZED");
 }
 
-// Call once from the eventual game-frame/render callback.
-// This builds ImGui draw data; a renderer still has to submit it to the
-// game's graphics API before anything can appear on screen.
+// Call once from the eventual game-frame/render callback. This builds
+// ImGui draw data; a renderer still has to submit it to the game's GPU.
 extern "C" void PRX_MenuFrame() {
     if (ImGui::GetCurrentContext() == nullptr) {
         const time_t now = time(nullptr);
@@ -113,11 +115,21 @@ extern "C" void PRX_MenuFrame() {
         return;
     }
 
-    ImGui_ImplOrbisPad::NewFrame();
+    if (!g_first_frame_reported) {
+        g_first_frame_reported = true;
+        WriteDiagnostic("FIRST_GAME_FRAME_ENTRY");
+    }
+
+    g_last_pad_state = ImGui_ImplOrbisPad::NewFrame();
     ImGui::NewFrame();
-    PlaceholderMenu::Draw();
+    PlaceholderMenu::Draw(g_last_pad_state);
     ImGui::Render();
     ++g_frame_count;
+
+    if (!g_first_draw_data_reported) {
+        g_first_draw_data_reported = true;
+        WriteDiagnostic("FIRST_IMGUI_DRAW_DATA");
+    }
 
     const time_t now = time(nullptr);
     if (g_last_report_time == 0 ||
