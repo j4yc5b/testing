@@ -11,8 +11,7 @@
 
 namespace {
     const char* kDiagnosticPaths[] = {
-        "/data/imgui_prx_diagnostics.log",
-        "/user/data/imgui_prx_diagnostics.log"
+        "/data/GoldHEN/tmp/imgui_prx_diagnostics.log"
     };
 
     time_t g_last_report_time = 0;
