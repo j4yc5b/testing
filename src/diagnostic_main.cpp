@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
 
 // GoldHEN plugin lifecycle visibility, matching its official template.
 #define attr_public __attribute__((visibility("default")))
@@ -36,6 +37,15 @@ extern "C" {
         // Notification is the only operation in this test.
         // A later diagnostic stage will add logging after this is confirmed.
         (void)send_start_notification();
+
+        // Stage 2: test only basic stdio file creation after the known-good
+        // notification. No timestamps, process queries, loops, or threads.
+        FILE* log = fopen("/data/imgui_prx_diagnostics.txt", "w");
+        if (log) {
+            fputs("imgui_prx_diag: plugin_load reached; file I/O succeeded\\n", log);
+            fflush(log);
+            fclose(log);
+        }
         return 0;
     }
 
