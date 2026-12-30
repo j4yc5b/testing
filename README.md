@@ -25,23 +25,23 @@ The project includes an initial OpenOrbis DualShock 4 backend:
 
 The Circle hold uses `CLOCK_MONOTONIC`, so its duration does not depend on the game's frame rate. The opening chord remains latched until a valid controller sample confirms that at least one chord button has been released.
 
-The exported `PRX_MenuFrame()` function polls the controller, advances ImGui, builds the placeholder window, and calls `ImGui::Render()`.
+The GoldHEN submit-and-flip hook calls `PRX_MenuFrame(displayBufferIndex)` once per intercepted game frame. It polls the controller, advances ImGui, builds the placeholder window, and calls `ImGui::Render()`. The hook passes the game's display-buffer index through for future renderer integration; it does not modify the game's command buffers.
 
 ## Lifecycle and rendering limitations
 
 The initial lifecycle uses user ID `1` and controller index `0`. If the active PS4 account has a different user ID, the caller must pass the correct ID to `ImGui_ImplOrbisPad::Init(user_id, controller_index)`.
 
-The PRX initializes Dear ImGui and the controller backend from its explicit `module_start` handler. The custom PRX CRT routes the module entry point to that handler; `module_stop` shuts down the controller backend and destroys the ImGui context.
+The PRX exposes the GoldHEN plugin-manager callbacks `plugin_load` and `plugin_unload`. `plugin_load` initializes Dear ImGui/controller input and installs a GoldHEN SDK detour on `sceGnmSubmitAndFlipCommandBuffers`; `plugin_unload` removes the detour and destroys the ImGui context. The module-level `module_start`/`module_stop` handlers remain separate.
 
-A PS4-compatible renderer is still required. The build now compiles the OpenGNM library for OpenOrbis and links its GNM driver dependencies, giving the project a graphics-API foundation. This is not yet a renderer: no command buffer, shaders, render target, GPU submission, or GTA V frame hook is currently implemented. Dear ImGui's standard desktop renderers cannot simply be assumed to work on PS4.
+A PS4-compatible renderer is still required. The build compiles OpenGNM for OpenOrbis and links its GNM driver dependencies. A GoldHEN SDK detour now provides a real submit-and-flip frame callback. This is not yet a renderer: no overlay command buffer, compatible shader binaries, game render-target binding, or GPU submission is implemented. The callback currently creates ImGui draw data only. Dear ImGui's standard desktop renderers cannot simply be assumed to work on PS4.
 
 The CPU-side font atlas is built during initialization. A renderer must still upload the atlas and assign a valid texture ID before the font can be displayed.
 
-**Current limitation:** This is still a compile/link bootstrap, not a finished in-game menu. Dear ImGui does not automatically draw to the PS4 screen. OpenGNM is now built as a dependency, but the actual ImGui renderer and GTA V frame integration are not implemented yet. A successful PRX build proves that the module, ImGui core, and controller backend compile and link; it does not prove that the menu is visible in-game or that controller input is being polled every frame.
+**Current limitation:** This is still a rendering-integration prototype, not a finished in-game menu. Dear ImGui does not automatically draw to the PS4 screen. OpenGNM and the GoldHEN frame hook are built, but the actual ImGui GPU renderer and GTA V render-target integration are not implemented yet. A successful build does not prove that the menu is visible in-game. A successful PRX build proves that the module, ImGui core, and controller backend compile and link; it does not prove that the menu is visible in-game or that controller input is being polled every frame.
 
 ## Build with GitHub Actions
 
-Push to `main`, `imgui-prx-bootstrap`, or `placeholder-menu-down-x`, or run **Build PS4 ImGui PRX** manually from the Actions tab. The workflow downloads the pinned OpenOrbis v0.5.4 LLVM 18 toolchain, builds OpenGNM at commit `4b295ca54c82c83acf308d1c646a2dfa9ae57350`, downloads Dear ImGui v1.91.9b, builds the PRX, and uploads it as an Actions artifact.
+Push to `main`, `imgui-prx-bootstrap`, or `placeholder-menu-down-x`, or run **Build PS4 ImGui PRX** manually from the Actions tab. The workflow downloads the pinned OpenOrbis v0.5.4 LLVM 18 toolchain, builds OpenGNM at commit `4b295ca54c82c83acf308d1c646a2dfa9ae57350`, fetches GoldHEN Plugin SDK at commit `bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7`, downloads Dear ImGui v1.91.9b, builds the PRX, checks plugin/frame-hook exports, and uploads the artifact.
 
 ## Local build
 
@@ -72,6 +72,6 @@ The PRX appends diagnostic reports to:
 
 `/data/GoldHEN/tmp/imgui_prx_diagnostics.log`
 
-It writes a startup report, a first-frame report, a first-draw-data report, and a heartbeat approximately every 60 seconds once `PRX_MenuFrame()` is called. Reports include PRX and controller initialization, controller open/connection status, input validity and read failures, ImGui context, menu state, frame count, display size, draw-data totals, and explicit renderer/shutdown status.
+It writes plugin startup/shutdown reports, frame-hook installation status, a first-frame report, a first-draw-data report, and a heartbeat approximately every 60 seconds once the GNM submit-and-flip hook is called. Reports include controller initialization/open/connection status, input validity and read failures, ImGui context, menu state, frame count, display-buffer index, display size, draw-data totals, and renderer status.
 
-**Important:** diagnostics do not create the GTA V frame callback or graphics renderer. Until the game calls `PRX_MenuFrame()`, only the startup report can be produced. The renderer remains `NOT_IMPLEMENTED`. The GoldHEN tmp directory must already exist and be writable for the log file to be created.
+**Important:** the GoldHEN hook supplies the game-frame callback, but it does not render the overlay. Diagnostics create `/data/GoldHEN/tmp` if needed; the directory and log still need to be writable. Renderer status remains `NOT_IMPLEMENTED` until the GPU backend is implemented and tested.
