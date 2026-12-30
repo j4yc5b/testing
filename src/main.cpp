@@ -19,5 +19,5 @@ extern "C" __attribute__((constructor)) void PRX_Initialize() {
     ImGui_ImplOrbisPad::Init(1, 0);
 
     // Collect a passive module/library inventory for renderer research.
-    RendererDiscovery::Run();
+    RendererDiscovery::Run(ImGui_ImplOrbisPad::IsConnected());
 }
