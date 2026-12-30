@@ -227,6 +227,14 @@ bool Run(bool controllerConnected) {
 }
 
 static void* DiscoveryWorker(void*) {
+    // Give the game/plugin loader time to settle before the first inventory call.
+    for (int second = 0; second < 10; ++second) {
+        if (!__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) return nullptr;
+        sleep(1);
+    }
+    if (__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) {
+        (void)Run(g_controller_connected);
+    }
     while (__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) {
         for (int second = 0; second < 30; ++second) {
             if (!__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) break;
@@ -249,8 +257,8 @@ bool Start(bool controllerConnected) {
     WriteText(sessionFd, "\n############################################################\n");
     WriteFormat(sessionFd, "SESSION_START time=%lld pid=%d interval_seconds=30\n",
                 static_cast<long long>(time(nullptr)), static_cast<int>(getpid()));
+    WriteText(sessionFd, "WORKER_STARTING: first inventory delayed 10 seconds; ImGui/controller initialization disabled.\\n");
     sceKernelClose(sessionFd);
-    if (!Run(controllerConnected)) return false;
     __atomic_store_n(&g_worker_running, 1, __ATOMIC_RELEASE);
     const int result = pthread_create(&g_worker, nullptr, DiscoveryWorker, nullptr);
     if (result != 0) {
