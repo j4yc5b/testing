@@ -1,28 +1,22 @@
 #include <orbis/libkernel.h>
-
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
-// GoldHEN plugin lifecycle visibility, matching its official template.
 #define attr_public __attribute__((visibility("default")))
 #define attr_module_hidden __attribute__((weak, visibility("hidden")))
 
 namespace {
     static const char kLogDirectory[] = "/data/GoldHEN/tmp";
-    static const char kLogPath[] =
-        "/data/GoldHEN/tmp/imgui_prx_diagnostics.txt";
-    static const char kLogLine[] =
-        "imgui_prx_diag: plugin_load reached; kernel file I/O succeeded\n";
-
-    // FreeBSD/OpenOrbis open(2) flags:
-    // O_WRONLY=0x001, O_CREAT=0x200, O_APPEND=0x008.
+    static const char kLogPath[] = "/data/GoldHEN/tmp/imgui_prx_diagnostics.txt";
     static const int32_t kOpenCreateWrite = 0x200 | 0x001;
     static const int32_t kOpenAppend = 0x200 | 0x001 | 0x008;
+    static const uint32_t kHeartbeatIntervalUs = 2000000;
+    static const uint32_t kMaxHeartbeatRecords = 120;
 
     OrbisPthread g_heartbeat_thread;
-    int g_heartbeat_thread_started = 0;
     volatile int g_stop_heartbeat = 0;
+    int g_heartbeat_thread_started = 0;
 
     int send_notification(const char* message) {
         OrbisNotificationRequest request = {};
@@ -36,147 +30,135 @@ namespace {
         return sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
     }
 
-    // Use the GoldHEN plugin-loader's kernel-file API pattern.
-    // Do not use fopen/fwrite here: the loader source documents problems
-    // with its fopen write attempt.
-    bool create_startup_diagnostic() {
-        (void)sceKernelMkdir(kLogDirectory, 0777);
-
-        const int32_t fd = sceKernelOpen(kLogPath, kOpenCreateWrite, 0777);
-        if (fd < 0) {
-            (void)send_notification(
-                "imgui_prx_diag: kernel open failed; startup log not written");
-            return false;
-        }
-
-        const size_t expected = sizeof(kLogLine) - 1;
-        const size_t written = sceKernelWrite(fd, kLogLine, expected);
+    bool append_text(const char* line) {
+        const int32_t fd = sceKernelOpen(kLogPath, kOpenAppend, 0777);
+        if (fd < 0) return false;
+        const size_t length = strlen(line);
+        const size_t written = sceKernelWrite(fd, line, length);
         const int32_t close_result = sceKernelClose(fd);
-
-        if (written != expected || close_result < 0) {
-            (void)send_notification(
-                "imgui_prx_diag: startup file write/close was incomplete");
-            return false;
-        }
-
-        (void)send_notification(
-            "imgui_prx_diag: startup diagnostic written successfully");
-        return true;
+        return written == length && close_result >= 0;
     }
 
-    // Append a small counter-only record. No game memory, controller input,
-    // rendering, hooks, clocks, or dynamic allocation are involved.
-    void write_heartbeat(uint32_t count) {
-        char line[64];
-        const char prefix[] = "heartbeat: count=";
-        size_t used = sizeof(prefix) - 1;
-
-        memcpy(line, prefix, used);
-
+    void append_numbered(const char* prefix, uint32_t value, const char* suffix) {
+        char line[112];
+        size_t used = 0;
+        while (prefix[used] && used < sizeof(line) - 1) {
+            line[used] = prefix[used];
+            ++used;
+        }
         char digits[10];
-        size_t digit_count = 0;
+        size_t n = 0;
         do {
-            digits[digit_count++] = static_cast<char>('0' + (count % 10));
-            count /= 10;
-        } while (count != 0 && digit_count < sizeof(digits));
-
-        while (digit_count > 0) {
-            line[used++] = digits[--digit_count];
-        }
+            digits[n++] = static_cast<char>('0' + (value % 10));
+            value /= 10;
+        } while (value && n < sizeof(digits));
+        while (n && used < sizeof(line) - 1) line[used++] = digits[--n];
+        size_t i = 0;
+        while (suffix[i] && used < sizeof(line) - 2) line[used++] = suffix[i++];
         line[used++] = '\n';
+        line[used] = '\0';
+        (void)append_text(line);
+    }
 
-        const int32_t fd = sceKernelOpen(kLogPath, kOpenAppend, 0777);
+    bool create_startup_diagnostic() {
+        (void)sceKernelMkdir(kLogDirectory, 0777);
+        const int32_t fd = sceKernelOpen(kLogPath, kOpenCreateWrite, 0777);
         if (fd < 0) {
-            return;
+            (void)send_notification("imgui_prx_diag: startup file open failed");
+            return false;
         }
 
-        (void)sceKernelWrite(fd, line, used);
-        (void)sceKernelClose(fd);
+        const char* records[] = {
+            "diagnostic: plugin_load entered\n",
+            "diagnostic: kernel file open succeeded\n"
+        };
+        bool ok = true;
+        for (size_t i = 0; i < sizeof(records) / sizeof(records[0]); ++i) {
+            const size_t len = strlen(records[i]);
+            if (sceKernelWrite(fd, records[i], len) != len) ok = false;
+        }
+        if (sceKernelClose(fd) < 0) ok = false;
+        if (!ok) (void)send_notification("imgui_prx_diag: startup write incomplete");
+        return ok;
     }
 
     void* heartbeat_thread(void*) {
         uint32_t count = 0;
+        (void)append_text("thread: entered heartbeat routine\n");
 
-        while (__atomic_load_n(&g_stop_heartbeat, __ATOMIC_ACQUIRE) == 0) {
-            // 10,000,000 microseconds = 10 seconds.
-            (void)sceKernelUsleep(10000000);
+        while (__atomic_load_n(&g_stop_heartbeat, __ATOMIC_ACQUIRE) == 0 &&
+               count < kMaxHeartbeatRecords) {
+            (void)sceKernelUsleep(kHeartbeatIntervalUs);
+            if (__atomic_load_n(&g_stop_heartbeat, __ATOMIC_ACQUIRE) != 0) break;
 
-            if (__atomic_load_n(&g_stop_heartbeat, __ATOMIC_ACQUIRE) != 0) {
-                break;
-            }
-
-            write_heartbeat(++count);
+            ++count;
+            append_numbered("heartbeat: count=", count, " interval=2s");
         }
 
+        if (count >= kMaxHeartbeatRecords)
+            (void)append_text("heartbeat: record limit reached; logger stopping\n");
+        else
+            (void)append_text("thread: stop flag observed; logger exiting\n");
         return nullptr;
     }
 
     bool start_heartbeat() {
         __atomic_store_n(&g_stop_heartbeat, 0, __ATOMIC_RELEASE);
-
         const int32_t result = scePthreadCreate(
             &g_heartbeat_thread, nullptr, heartbeat_thread, nullptr,
             "imgui_prx_diag_hb");
-
+        append_numbered("thread: create result=", static_cast<uint32_t>(result < 0 ? -result : result),
+                        result == 0 ? " (success)" : " (nonzero; see sign in notification)");
         if (result != 0) {
-            (void)send_notification(
-                "imgui_prx_diag: heartbeat thread creation failed");
+            (void)send_notification("imgui_prx_diag: heartbeat thread creation failed");
             return false;
         }
-
         g_heartbeat_thread_started = 1;
-        (void)send_notification(
-            "imgui_prx_diag: 10-second heartbeat started");
+        (void)send_notification("imgui_prx_diag: 2-second diagnostic heartbeat started");
         return true;
     }
 
     void stop_heartbeat() {
-        if (!g_heartbeat_thread_started) {
-            return;
-        }
-
+        if (!g_heartbeat_thread_started) return;
         __atomic_store_n(&g_stop_heartbeat, 1, __ATOMIC_RELEASE);
         (void)scePthreadJoin(g_heartbeat_thread, nullptr);
         g_heartbeat_thread_started = 0;
+        (void)append_text("lifecycle: heartbeat thread joined\n");
     }
 }
 
 extern "C" {
     attr_public const char* g_pluginName = "imgui_prx_diag";
-    attr_public const char* g_pluginDesc = "GoldHEN kernel file heartbeat diagnostic";
+    attr_public const char* g_pluginDesc = "Bounded GoldHEN startup and heartbeat diagnostic";
     attr_public const char* g_pluginAuth = "project";
-    attr_public uint32_t g_pluginVersion = 0x00000104;
+    attr_public uint32_t g_pluginVersion = 0x00000106;
 
     attr_public int32_t plugin_load(int32_t argc, const char* argv[]) {
         (void)argc;
         (void)argv;
-
-        // Preserve the known-good startup notification and file operation.
         (void)send_notification("imgui_prx_diag: plugin_load reached");
-
-        if (create_startup_diagnostic()) {
-            (void)start_heartbeat();
-        }
-
+        if (!create_startup_diagnostic()) return 0;
+        (void)append_text("diagnostic: startup file write completed\n");
+        (void)start_heartbeat();
         return 0;
     }
 
     attr_public int32_t plugin_unload(int32_t argc, const char* argv[]) {
         (void)argc;
         (void)argv;
+        (void)append_text("lifecycle: plugin_unload entered\n");
         stop_heartbeat();
         return 0;
     }
 
     attr_module_hidden int module_start(size_t args, const void* argp) {
-        (void)args;
-        (void)argp;
+        (void)args; (void)argp;
         return 0;
     }
 
     attr_module_hidden int module_stop(size_t args, const void* argp) {
-        (void)args;
-        (void)argp;
+        (void)args; (void)argp;
+        (void)append_text("lifecycle: module_stop entered\n");
         stop_heartbeat();
         return 0;
     }
