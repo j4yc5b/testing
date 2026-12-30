@@ -1,11 +1,11 @@
 #include "imgui.h"
+#include "imgui_impl_orbis_pad.h"
 
 #include <stddef.h>
 
-// Minimal PRX lifecycle entry points.
-// This target proves that Dear ImGui core can be compiled and linked into
-// an OpenOrbis PRX. A PS4 platform/input and graphics backend is a separate
-// integration step; this bootstrap does not attempt to draw to the screen.
+// PRX lifecycle bootstrap. The renderer/game-frame integration is still
+// separate; its frame callback must call ImGui_ImplOrbisPad::NewFrame()
+// before ImGui::NewFrame() so controller state reaches Dear ImGui.
 
 extern "C" int module_start(size_t /*argc*/, const void* /*args*/) {
     if (ImGui::GetCurrentContext() == nullptr) {
@@ -16,10 +16,16 @@ extern "C" int module_start(size_t /*argc*/, const void* /*args*/) {
     io.DisplaySize = ImVec2(1920.0f, 1080.0f);
     io.DeltaTime = 1.0f / 60.0f;
 
+    // Open the first standard controller for the initial logged-in user.
+    // If the title uses a different user ID, pass that ID to Init() instead.
+    ImGui_ImplOrbisPad::Init(1, 0);
+
     return 0;
 }
 
 extern "C" int module_stop(size_t /*argc*/, const void* /*args*/) {
+    ImGui_ImplOrbisPad::Shutdown();
+
     if (ImGui::GetCurrentContext() != nullptr) {
         ImGui::DestroyContext();
     }
