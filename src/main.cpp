@@ -105,7 +105,18 @@ namespace {
 
         g_prx_initialized = ImGui::GetCurrentContext() != nullptr;
         g_last_report_time = time(nullptr);
-        WriteDiagnostic("MODULE_START");
+        WriteDiagnostic("PLUGIN_INITIALIZED");
+    }
+
+    void ShutdownPlugin() {
+        if (!g_prx_initialized && ImGui::GetCurrentContext() == nullptr) return;
+        WriteDiagnostic("PLUGIN_SHUTDOWN");
+        ImGui_ImplOrbisPad::Shutdown();
+        if (ImGui::GetCurrentContext() != nullptr) {
+            ImGui::DestroyContext();
+        }
+        g_pad_opened = false;
+        g_prx_initialized = false;
     }
 }
 
