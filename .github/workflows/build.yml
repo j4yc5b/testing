@@ -24,7 +24,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential make curl git lld
+          sudo apt-get install -y build-essential make curl git lld binutils
 
       - name: Download OpenOrbis PS4 Toolchain
         shell: bash
@@ -56,9 +56,23 @@ jobs:
           make clean
           make
 
-      - name: Verify PRX output
+      - name: Verify PRX output and module lifecycle
         run: |
+          set -euo pipefail
+          test -s build/imgui_prx.elf
           test -s build/imgui_prx.prx
+          readelf -h build/imgui_prx.elf
+          ENTRY="$(readelf -h build/imgui_prx.elf | awk '/Entry point address:/ {print $4}')"
+          if [ -z "$ENTRY" ] || [ "$ENTRY" = "0x0" ]; then
+            echo "ELF has no usable entry point."
+            exit 1
+          fi
+          for SYMBOL in _init module_start module_stop; do
+            if ! readelf -Ws build/imgui_prx.elf | awk -v sym="$SYMBOL" '$7 != "UND" && $8 == sym {found=1} END {exit !found}'; then
+              echo "Required PRX lifecycle symbol missing: $SYMBOL"
+              exit 1
+            fi
+          done
           file build/imgui_prx.prx
 
       - name: Upload PRX artifact
