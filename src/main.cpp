@@ -13,12 +13,14 @@
 #include <sys/stat.h>
 
 namespace {
+    // /data is the established writable plugin-data location used by
+    // GoldHEN's own frame_logger example. Prefer it before optional folders.
     const char* kPrimaryDiagnosticPath =
-        "/data/GoldHEN/tmp/imgui_prx_diagnostics.log";
-    const char* kFallbackDiagnosticPath =
-        "/data/GoldHEN/imgui_prx_diagnostics.log";
-    const char* kRootFallbackDiagnosticPath =
         "/data/imgui_prx_diagnostics.log";
+    const char* kFallbackDiagnosticPath =
+        "/data/GoldHEN/tmp/imgui_prx_diagnostics.log";
+    const char* kRootFallbackDiagnosticPath =
+        "/data/GoldHEN/imgui_prx_diagnostics.log";
 
     char g_active_diagnostic_path[160] = {};
     pthread_mutex_t g_log_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -37,17 +39,23 @@ namespace {
     ImGui_ImplOrbisPad::InputState g_last_pad_state = {};
 
     void SendPluginNotification(const char* message) {
+        // Match GoldHEN_Plugins_Repository/common/plugin_common.c NotifyStatic:
+        // NotificationRequest + targetId=-1 + system icon URI.
         OrbisNotificationRequest request = {};
-        request.type = SystemNotificationWithText;
+        request.type = NotificationRequest;
+        request.unk3 = 0;
+        request.useIconImageUri = 1;
+        request.targetId = -1;
         snprintf(request.message, sizeof(request.message), "%s", message);
+        snprintf(request.iconUri, sizeof(request.iconUri), "%s",
+                 "cxml://psnotification/tex_icon_system");
         sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
     }
 
     void MakeDiagnosticDirectories() {
-        // Treat EEXIST and filesystem-specific mkdir behavior uniformly:
-        // the fopen attempts below determine whether a location is usable.
-        (void)mkdir("/data/GoldHEN", 0777);
-        (void)mkdir("/data/GoldHEN/tmp", 0777);
+        // GoldHEN SDK examples use sceKernelMkdir for plugin data folders.
+        (void)sceKernelMkdir("/data/GoldHEN", 0777);
+        (void)sceKernelMkdir("/data/GoldHEN/tmp", 0777);
     }
 
     FILE* OpenDiagnosticLog() {
@@ -242,6 +250,16 @@ namespace {
 extern "C" int module_start(size_t args, const void* argp) {
     (void)args;
     (void)argp;
+
+    // Earliest PRX lifecycle checkpoint: this runs before GoldHEN's
+    // plugin_load callback when the module is actually loaded.
+    const bool log_started = StartDiagnosticSession();
+    SendPluginNotification(log_started
+        ? "imgui_prx: module loaded; startup checkpoint recorded"
+        : "imgui_prx: module loaded; diagnostic file could not be opened");
+    if (log_started) {
+        WriteDiagnostic("MODULE_START_ENTERED");
+    }
     return 0;
 }
 
@@ -266,16 +284,22 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     (void)argc;
     (void)argv;
 
-    const bool log_started = StartDiagnosticSession();
+    // Reuse the file created by module_start; only create it here if the
+    // loader entered plugin_load without the normal module_start callback.
+    bool log_started = g_active_diagnostic_path[0] != '\\0';
     if (!log_started) {
-        SendPluginNotification("imgui_prx: PRX loaded, diagnostic file could not be opened");
+        log_started = StartDiagnosticSession();
+    }
+    SendPluginNotification(log_started
+        ? "imgui_prx: GoldHEN plugin_load entered"
+        : "imgui_prx: plugin_load entered; diagnostic file unavailable");
+    if (!log_started) {
         return -1;
     }
 
     __atomic_store_n(&g_diagnostic_stage, 1, __ATOMIC_RELEASE);
     WriteDiagnostic("PLUGIN_LOAD_ENTERED");
     StartDiagnosticWorker();
-    SendPluginNotification("imgui_prx: PRX loaded; diagnostics started");
 
     if (!g_prx_initialized) InitializePlugin();
     if (!g_prx_initialized) {
