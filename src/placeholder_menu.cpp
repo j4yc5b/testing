@@ -4,12 +4,6 @@
 
 #include <time.h>
 
-// OpenOrbis targets FreeBSD 12. Its CLOCK_MONOTONIC value is 4;
-// some SDK header configurations omit the public constant in strict C++ mode.
-#ifndef CLOCK_MONOTONIC
-#define CLOCK_MONOTONIC 4
-#endif
-
 namespace {
     bool g_open = false;
     bool g_open_combo_latched = false;
