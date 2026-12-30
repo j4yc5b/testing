@@ -9,7 +9,8 @@ CXX := clang++
 LD := ld.lld
 CREATE_FSELF := $(OO_PS4_TOOLCHAIN)/bin/linux/create-fself
 
-CPPFLAGS := -I$(OO_PS4_TOOLCHAIN)/include \
+CPPFLAGS := -DNDEBUG -DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS \
+            -I$(OO_PS4_TOOLCHAIN)/include \
             -I$(OO_PS4_TOOLCHAIN)/include/c++/v1 \
             -I$(IMGUI_DIR) \
             -Isrc
