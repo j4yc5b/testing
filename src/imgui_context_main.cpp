@@ -10,7 +10,7 @@
 namespace {
     static const char kDirectory[] = "/data/GoldHEN/tmp";
     static const char kPath[] = "/data/GoldHEN/tmp/imgui_prx_diagnostics.txt";
-    static const int32_t kCreateWrite = 0x200 | 0x001;
+    static const int32_t kCreateWrite = 0x200 | 0x001 | 0x400;
     static const int32_t kAppend = 0x200 | 0x001 | 0x008;
 
     OrbisPthread g_thread;
