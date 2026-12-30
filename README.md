@@ -8,6 +8,10 @@ This repository is intended to become a GTA V menu that can be loaded as a PS4 P
 
 The immediate milestone is a reliable PRX build pipeline. After that, the project needs a PS4-compatible rendering backend, controller/input handling, and integration with the game's rendering/frame lifecycle before the ImGui interface can appear in GTA V.
 
+## Remaining requirements
+
+**A PS4-compatible renderer and controller backend are still needed.** The renderer must take Dear ImGui's draw data and submit it through a graphics path that works on the PS4 and can be integrated with GTA V's frame/presentation lifecycle. The controller backend must translate supported PS4 controller input into Dear ImGui input events so the menu can be navigated with the DualShock 4. These are separate implementation tasks; Dear ImGui's standard desktop backends cannot simply be assumed to work on PS4.
+
 ## What this currently builds
 
 - Dear ImGui core: `imgui.cpp`, `imgui_draw.cpp`, `imgui_tables.cpp`, and `imgui_widgets.cpp`.
