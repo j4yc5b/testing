@@ -1,5 +1,6 @@
 #include "imgui.h"
 #include "imgui_impl_orbis_pad.h"
+#include "renderer_discovery.h"
 
 // OpenOrbis crtlib.o supplies module_start/module_stop. Its module_start
 // walks the ELF init array, so initialize this PRX from a constructor
@@ -16,4 +17,7 @@ extern "C" __attribute__((constructor)) void PRX_Initialize() {
 
     // Initial bootstrap assumes the first logged-in user and first pad.
     ImGui_ImplOrbisPad::Init(1, 0);
+
+    // Collect a passive module/library inventory for renderer research.
+    RendererDiscovery::Run();
 }
