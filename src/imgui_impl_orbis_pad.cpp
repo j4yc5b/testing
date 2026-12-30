@@ -52,8 +52,18 @@ namespace {
 bool ImGui_ImplOrbisPad::Init(int32_t user_id, int32_t controller_index) {
     if (g_pad_handle >= 0) return true;
 
-    const int32_t init_result = scePadInit();
-    g_pad_initialized = init_result >= 0;
+    // OpenOrbis exposes scePadInit() but no matching scePadTerminate().
+    // Initialize the subsystem once and reuse it across plugin reloads.
+    if (!g_pad_initialized) {
+        const int32_t init_result = scePadInit();
+        if (init_result < 0) {
+            g_connected = false;
+            g_last_error = init_result;
+            return false;
+        }
+        g_pad_initialized = true;
+    }
+
     g_pad_handle = scePadOpen(user_id, ORBIS_PAD_PORT_TYPE_STANDARD,
                               controller_index, nullptr);
     g_connected = false;
