@@ -257,7 +257,7 @@ bool Start(bool controllerConnected) {
     WriteText(sessionFd, "\n############################################################\n");
     WriteFormat(sessionFd, "SESSION_START time=%lld pid=%d interval_seconds=30\n",
                 static_cast<long long>(time(nullptr)), static_cast<int>(getpid()));
-    WriteText(sessionFd, "WORKER_STARTING: first inventory delayed 10 seconds; ImGui/controller initialization disabled.\\n");
+    WriteText(sessionFd, "WORKER_STARTING: first inventory delayed 10 seconds; ImGui/controller initialization disabled.\n");
     sceKernelClose(sessionFd);
     __atomic_store_n(&g_worker_running, 1, __ATOMIC_RELEASE);
     const int result = pthread_create(&g_worker, nullptr, DiscoveryWorker, nullptr);
