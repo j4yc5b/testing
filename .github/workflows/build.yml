@@ -24,7 +24,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential make curl git lld binutils
+          sudo apt-get install -y build-essential make curl git lld binutils clang llvm
 
       - name: Download OpenOrbis PS4 Toolchain
         shell: bash
@@ -44,6 +44,17 @@ jobs:
           TOOLCHAIN_ROOT="$(dirname "$LINKER_SCRIPT")"
           echo "OO_PS4_TOOLCHAIN=$TOOLCHAIN_ROOT" >> "$GITHUB_ENV"
           echo "$TOOLCHAIN_ROOT/bin/linux" >> "$GITHUB_PATH"
+
+      - name: Build OpenGNM for OpenOrbis
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party
+          git clone https://github.com/PS4-OpenGNM/opengnm third_party/opengnm
+          git -C third_party/opengnm checkout 4b295ca54c82c83acf308d1c646a2dfa9ae57350
+          cp third_party/opengnm/config.orbis.mak third_party/opengnm/config.mak
+          make -C third_party/opengnm CC=clang AR=llvm-ar lib
+          test -s third_party/opengnm/libopengnm.a
 
       - name: Download Dear ImGui
         run: |
