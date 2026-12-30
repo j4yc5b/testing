@@ -6,10 +6,31 @@
 #include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <time.h>
 
 namespace {
 
-static const char* kReportPath = "/data/GoldHEN/tmp/renderer_discovery.txt";
+static const char* kReportPaths[] = {
+    "/data/GoldHEN/tmp/renderer_discovery.txt",
+    "/data/renderer_discovery.txt",
+    "/data/GoldHEN/renderer_discovery.txt"
+};
+static pthread_t g_worker;
+static volatile int g_worker_running = 0;
+static bool g_worker_started = false;
+static unsigned long g_snapshot_number = 0;
+static bool g_controller_connected = false;
+
+static int OpenReport() {
+    (void)sceKernelMkdir("/data/GoldHEN", 0777);
+    (void)sceKernelMkdir("/data/GoldHEN/tmp", 0777);
+    for (size_t i = 0; i < sizeof(kReportPaths) / sizeof(kReportPaths[0]); ++i) {
+        const int fd = sceKernelOpen(kReportPaths[i], O_WRONLY | O_CREAT | O_TRUNC, 0777);
+        if (fd >= 0) return fd;
+    }
+    return -1;
+}
 static const size_t kMaxModules = 128;
 
 static void WriteText(int fd, const char* text) {
@@ -80,8 +101,12 @@ static void InspectGraphicsSymbols(int fd, OrbisKernelModule module, const char*
 namespace RendererDiscovery {
 
 void Run(bool controllerConnected) {
-    const int fd = sceKernelOpen(kReportPath, O_WRONLY | O_CREAT | O_TRUNC, 0777);
+    const int fd = OpenReport();
     if (fd < 0) return;
+    ++g_snapshot_number;
+    const time_t now = time(nullptr);
+    WriteFormat(fd, "SNAPSHOT: %lu\nTIME_UNIX: %lld\nUPDATE_INTERVAL_SECONDS: 30\n",
+                g_snapshot_number, static_cast<long long>(now));
 
     WriteText(fd,
         "HAVIK - GTA V RENDERER DISCOVERY\n"
@@ -175,7 +200,42 @@ void Run(bool controllerConnected) {
     WriteText(fd, "  SAFE_NEXT_STEP=REVIEW_MODULE_AND_EXPORT_RESULTS\n");
     WriteText(fd, "\nNOTE: A loaded library or exported symbol does not prove GTA V calls it for frame presentation.\n");
 
+    WriteText(fd, "\\nSTATUS: snapshot complete; next refresh in approximately 30 seconds.\\n");
     sceKernelClose(fd);
+}
+
+static void* DiscoveryWorker(void*) {
+    while (__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) {
+        for (int second = 0; second < 30; ++second) {
+            if (!__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) break;
+            sleep(1);
+        }
+        if (__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) {
+            Run(g_controller_connected);
+        }
+    }
+    return nullptr;
+}
+
+bool Start(bool controllerConnected) {
+    if (g_worker_started) return true;
+    g_controller_connected = controllerConnected;
+    Run(controllerConnected);
+    __atomic_store_n(&g_worker_running, 1, __ATOMIC_RELEASE);
+    const int result = pthread_create(&g_worker, nullptr, DiscoveryWorker, nullptr);
+    if (result != 0) {
+        __atomic_store_n(&g_worker_running, 0, __ATOMIC_RELEASE);
+        return false;
+    }
+    g_worker_started = true;
+    return true;
+}
+
+void Stop() {
+    if (!g_worker_started) return;
+    __atomic_store_n(&g_worker_running, 0, __ATOMIC_RELEASE);
+    pthread_join(g_worker, nullptr);
+    g_worker_started = false;
 }
 
 } // namespace RendererDiscovery
