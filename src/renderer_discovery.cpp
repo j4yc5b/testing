@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include <unistd.h>
 
 namespace {
 
@@ -49,8 +50,7 @@ static void WriteProtection(int fd, uint32_t index, uint32_t size, int32_t prot)
                 static_cast<unsigned>(prot) & (ORBIS_KERNEL_PROT_GPU_READ | ORBIS_KERNEL_PROT_GPU_WRITE));
 }
 
-static void CheckSymbol(int fd, OrbisKernelModule module,
-                        const char* moduleName, const char* symbol) {
+static void CheckSymbol(int fd, OrbisKernelModule module, const char* symbol) {
     void* address = nullptr;
     const int32_t result = sceKernelDlsym(static_cast<int32_t>(module), symbol, &address);
     WriteFormat(fd, "    SYMBOL %-38s %s\n", symbol,
@@ -60,18 +60,18 @@ static void CheckSymbol(int fd, OrbisKernelModule module,
 static void InspectGraphicsSymbols(int fd, OrbisKernelModule module, const char* name) {
     if (HasText(name, "Gnm") || HasText(name, "GNM")) {
         WriteFormat(fd, "  GRAPHICS EXPORT CHECKS (%s):\n", name);
-        CheckSymbol(fd, module, name, "sceGnmSubmitCommandBuffers");
-        CheckSymbol(fd, module, name, "sceGnmSubmitAndFlipCommandBuffers");
+        CheckSymbol(fd, module, "sceGnmSubmitCommandBuffers");
+        CheckSymbol(fd, module, "sceGnmSubmitAndFlipCommandBuffers");
     }
     if (HasText(name, "VideoOut")) {
         WriteFormat(fd, "  VIDEO-OUT EXPORT CHECKS (%s):\n", name);
-        CheckSymbol(fd, module, name, "sceVideoOutSubmitFlip");
-        CheckSymbol(fd, module, name, "sceVideoOutRegisterBuffers");
+        CheckSymbol(fd, module, "sceVideoOutSubmitFlip");
+        CheckSymbol(fd, module, "sceVideoOutRegisterBuffers");
     }
     if (HasText(name, "Pad")) {
         WriteFormat(fd, "  CONTROLLER EXPORT CHECKS (%s):\n", name);
-        CheckSymbol(fd, module, name, "scePadReadState");
-        CheckSymbol(fd, module, name, "scePadRead");
+        CheckSymbol(fd, module, "scePadReadState");
+        CheckSymbol(fd, module, "scePadRead");
     }
 }
 
@@ -79,7 +79,7 @@ static void InspectGraphicsSymbols(int fd, OrbisKernelModule module, const char*
 
 namespace RendererDiscovery {
 
-void Run() {
+void Run(bool controllerConnected) {
     const int fd = sceKernelOpen(kReportPath, O_WRONLY | O_CREAT | O_TRUNC, 0777);
     if (fd < 0) return;
 
