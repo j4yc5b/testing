@@ -22,12 +22,15 @@ static bool g_worker_started = false;
 static unsigned long g_snapshot_number = 0;
 static bool g_controller_connected = false;
 static char g_active_report_path[160] = {};
+static uint32_t g_previous_inventory_hash = 0;
+static size_t g_previous_module_count = 0;
+static bool g_have_previous_inventory = false;
 
 static int OpenReport() {
     (void)sceKernelMkdir("/data/GoldHEN", 0777);
     (void)sceKernelMkdir("/data/GoldHEN/tmp", 0777);
     for (size_t i = 0; i < sizeof(kReportPaths) / sizeof(kReportPaths[0]); ++i) {
-        const int fd = sceKernelOpen(kReportPaths[i], O_WRONLY | O_CREAT | O_TRUNC, 0777);
+        const int fd = sceKernelOpen(kReportPaths[i], O_WRONLY | O_CREAT | O_APPEND, 0777);
         if (fd >= 0) {
             snprintf(g_active_report_path, sizeof(g_active_report_path), "%s", kReportPaths[i]);
             return fd;
@@ -104,11 +107,12 @@ static void InspectGraphicsSymbols(int fd, OrbisKernelModule module, const char*
 
 namespace RendererDiscovery {
 
-void Run(bool controllerConnected) {
+bool Run(bool controllerConnected) {
     const int fd = OpenReport();
-    if (fd < 0) return;
+    if (fd < 0) return false;
     ++g_snapshot_number;
     const time_t now = time(nullptr);
+    WriteText(fd, "\n============================================================\n");
     WriteFormat(fd, "SNAPSHOT: %lu\nTIME_UNIX: %lld\nREPORT_PATH: %s\nUPDATE_INTERVAL_SECONDS: 30\n",
                 g_snapshot_number, static_cast<long long>(now), g_active_report_path);
 
@@ -150,8 +154,9 @@ void Run(bool controllerConnected) {
 
     if (listResult != 0) {
         WriteText(fd, "Renderer conclusions: NOT VERIFIED (module list unavailable).\n");
+        WriteText(fd, "INVENTORY_STATUS: FAILED; no renderer conclusion can be made.\\n");
         sceKernelClose(fd);
-        return;
+        return true;
     }
 
     if (moduleCount > kMaxModules) moduleCount = kMaxModules;
@@ -159,6 +164,7 @@ void Run(bool controllerConnected) {
     unsigned graphicsLike = 0;
     unsigned videoOutLike = 0;
     unsigned padLike = 0;
+    uint32_t inventoryHash = 2166136261u;
 
     WriteText(fd, "\nLOADED MODULES:\n");
     for (size_t i = 0; i < moduleCount; ++i) {
@@ -174,6 +180,9 @@ void Run(bool controllerConnected) {
 
         info.name[sizeof(info.name) - 1] = '\0';
         const char* name = info.name[0] ? info.name : "(unnamed)";
+        inventoryHash = (inventoryHash ^ static_cast<uint32_t>(modules[i])) * 16777619u;
+        for (const char* ch = name; *ch; ++ch)
+            inventoryHash = (inventoryHash ^ static_cast<uint8_t>(*ch)) * 16777619u;
         const bool isGnm = HasText(name, "Gnm") || HasText(name, "GNM");
         const bool isVideo = HasText(name, "VideoOut");
         const bool isPad = HasText(name, "Pad");
@@ -200,12 +209,21 @@ void Run(bool controllerConnected) {
     WriteFormat(fd, "  GNM_named_modules=%u\n", graphicsLike);
     WriteFormat(fd, "  VideoOut_named_modules=%u\n", videoOutLike);
     WriteFormat(fd, "  Pad_named_modules=%u\n", padLike);
+    const char* inventoryChange = !g_have_previous_inventory ? "BASELINE" :
+        ((inventoryHash != g_previous_inventory_hash || moduleCount != g_previous_module_count)
+            ? "CHANGED" : "UNCHANGED");
+    WriteFormat(fd, "  inventory_change=%s previous_module_count=%zu current_hash=0x%08X previous_hash=0x%08X\n",
+                inventoryChange, g_previous_module_count, inventoryHash, g_previous_inventory_hash);
+    g_previous_inventory_hash = inventoryHash;
+    g_previous_module_count = moduleCount;
+    g_have_previous_inventory = true;
     WriteText(fd, "  GTA_V_RENDER_CALLBACK=NOT_VERIFIED\n");
     WriteText(fd, "  SAFE_NEXT_STEP=REVIEW_MODULE_AND_EXPORT_RESULTS\n");
     WriteText(fd, "\nNOTE: A loaded library or exported symbol does not prove GTA V calls it for frame presentation.\n");
 
     WriteText(fd, "\nSTATUS: snapshot complete; next refresh in approximately 30 seconds.\n");
     sceKernelClose(fd);
+    return true;
 }
 
 static void* DiscoveryWorker(void*) {
@@ -215,7 +233,7 @@ static void* DiscoveryWorker(void*) {
             sleep(1);
         }
         if (__atomic_load_n(&g_worker_running, __ATOMIC_ACQUIRE)) {
-            Run(g_controller_connected);
+            (void)Run(g_controller_connected);
         }
     }
     return nullptr;
@@ -224,7 +242,7 @@ static void* DiscoveryWorker(void*) {
 bool Start(bool controllerConnected) {
     if (g_worker_started) return true;
     g_controller_connected = controllerConnected;
-    Run(controllerConnected);
+    if (!Run(controllerConnected)) return false;
     __atomic_store_n(&g_worker_running, 1, __ATOMIC_RELEASE);
     const int result = pthread_create(&g_worker, nullptr, DiscoveryWorker, nullptr);
     if (result != 0) {
