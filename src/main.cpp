@@ -248,19 +248,12 @@ namespace {
     }
 }
 
-extern "C" int module_start(size_t args, const void* argp) {
+extern "C" __attribute__((weak, visibility("hidden")))
+int module_start(size_t args, const void* argp) {
+    // GoldHEN's official plugin template keeps module_start minimal.
+    // Plugin-specific work belongs in plugin_load, not the module entry.
     (void)args;
     (void)argp;
-
-    // Earliest PRX lifecycle checkpoint: this runs before GoldHEN's
-    // plugin_load callback when the module is actually loaded.
-    const bool log_started = StartDiagnosticSession();
-    SendPluginNotification(log_started
-        ? "imgui_prx: module loaded; startup checkpoint recorded"
-        : "imgui_prx: module loaded; diagnostic file could not be opened");
-    if (log_started) {
-        WriteDiagnostic("MODULE_START_ENTERED");
-    }
     return 0;
 }
 
