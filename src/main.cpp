@@ -267,8 +267,8 @@ extern "C" int module_start(size_t args, const void* argp) {
 extern "C" int module_stop(size_t args, const void* argp) {
     (void)args;
     (void)argp;
-    StopDiagnosticWorker();
     PRX_FrameHookRemove();
+    StopDiagnosticWorker();
     ShutdownPlugin();
     return 0;
 }
@@ -306,6 +306,8 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     if (!g_prx_initialized) {
         __atomic_store_n(&g_diagnostic_stage, 8, __ATOMIC_RELEASE);
         WriteDiagnostic("PLUGIN_LOAD_INIT_FAILED");
+        StopDiagnosticWorker();
+        ShutdownPlugin();
         SendPluginNotification("imgui_prx: initialization failed; check diagnostic log");
         return -1;
     }
@@ -317,6 +319,8 @@ int32_t plugin_load(int32_t argc, const char* argv[]) {
     if (!PRX_FrameHookInstall()) {
         __atomic_store_n(&g_diagnostic_stage, 9, __ATOMIC_RELEASE);
         WriteDiagnostic("FRAME_HOOK_INSTALL_FAILED");
+        StopDiagnosticWorker();
+        ShutdownPlugin();
         SendPluginNotification("imgui_prx: frame callback install failed");
         return -1;
     }
@@ -331,9 +335,9 @@ extern "C" __attribute__((visibility("default")))
 int32_t plugin_unload(int32_t argc, const char* argv[]) {
     (void)argc;
     (void)argv;
-    WriteDiagnostic("PLUGIN_UNLOAD_ENTERED");
-    StopDiagnosticWorker();
     PRX_FrameHookRemove();
+    StopDiagnosticWorker();
+    WriteDiagnostic("PLUGIN_UNLOAD_ENTERED");
     ShutdownPlugin();
     return 0;
 }
