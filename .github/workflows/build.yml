@@ -63,16 +63,21 @@ jobs:
           git -C third_party/GoldHEN_Plugins_SDK checkout bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           source = Path("third_party/GoldHEN_Plugins_SDK/source/Detour.c")
-          text = source.read_text()
-          pattern = r"RestoreSize\\s*=\\s*This->StubSize\\s*-\\s*sizeof\\(This->JumpInstructions32\\);"
-          replacement = "RestoreSize = This->StubSize - sizeof(This->JumpInstructions64);"
-          patched, count = re.subn(pattern, replacement, text)
-          if count != 1:
-              raise SystemExit(f"Expected exactly one x32 restore-size expression, found {count}")
-          source.write_text(patched)
+          lines = source.read_text().splitlines()
+          matches = [
+              i for i, line in enumerate(lines)
+              if "RestoreSize =" in line and "JumpInstructions32" in line
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one x32 restore-size line, found {len(matches)}")
+          index = matches[0]
+          lines[index] = lines[index].replace(
+              "sizeof(This->JumpInstructions32)",
+              "sizeof(This->JumpInstructions64)"
+          )
+          source.write_text("\n".join(lines) + "\n")
           print("Patched GoldHEN x32 detour restoration length")
           PY
 
