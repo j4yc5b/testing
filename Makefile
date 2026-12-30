@@ -22,7 +22,7 @@ CPPFLAGS := -D_POSIX_C_SOURCE=200112L -DNDEBUG -DIMGUI_DISABLE_DEFAULT_SHELL_FUN
             -I$(GOLDHEN_SDK_DIR)/include \
             -Isrc
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -std=c++17 -O2 \
-            -fPIC -funwind-tables -fno-rtti -c \
+            -fPIC -funwind-tables -fno-rtti -pthread -c \
             -isysroot $(OO_PS4_TOOLCHAIN)
 CFLAGS := --target=x86_64-pc-freebsd12-elf -std=c11 -O2 -fPIC -funwind-tables -c \
            -isysroot $(OO_PS4_TOOLCHAIN) -I$(GOLDHEN_SDK_DIR)/include
@@ -32,7 +32,7 @@ CRT_CFLAGS := --target=x86_64-pc-linux-gnu -ffreestanding -nostdlib \
 LDFLAGS := -m elf_x86_64 -pie --script $(OO_PS4_TOOLCHAIN)/link.x \
            -e _init --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
            $(GNM_LIB) -lSceGnmDriver -lSceVideoOut \
-           -lSceLibcInternal -lScePad -lkernel
+           -lSceLibcInternal -lScePad -lkernel -lpthread
 
 IMGUI_SOURCES := \
     $(IMGUI_DIR)/imgui.cpp \
