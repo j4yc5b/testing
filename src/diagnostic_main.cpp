@@ -30,7 +30,7 @@ namespace {
     static const char kUnloadPath[] =
         "/data/GoldHEN/tmp/imgui_prx_unload.txt";
     static const char kUnloadLine[] =
-        "imgui_prx_diag: plugin_unload reached; clean unload callback executed\\n";
+        "imgui_prx_diag: plugin_unload reached; clean unload callback executed\n";
 
     void create_unload_diagnostic() {
         (void)sceKernelMkdir(kLogDirectory, 0777);
