@@ -1,6 +1,7 @@
 #include "renderer_discovery.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 extern "C" __attribute__((weak, visibility("hidden")))
 int module_start(size_t args, const void* argp) {
