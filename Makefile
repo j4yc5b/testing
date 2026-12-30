@@ -5,6 +5,8 @@ OBJDIR := build/obj
 CRT_OBJECT := build/crtprx.o
 
 IMGUI_DIR ?= third_party/imgui
+GNM_DIR ?= third_party/opengnm
+GNM_LIB := $(GNM_DIR)/libopengnm.a
 
 CC := clang
 CXX := clang++
@@ -15,6 +17,7 @@ CPPFLAGS := -D_POSIX_C_SOURCE=200112L -DNDEBUG -DIMGUI_DISABLE_DEFAULT_SHELL_FUN
             -I$(OO_PS4_TOOLCHAIN)/include \
             -I$(OO_PS4_TOOLCHAIN)/include/c++/v1 \
             -I$(IMGUI_DIR) \
+            -I$(GNM_DIR)/include \
             -Isrc
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -std=c++17 -O2 \
             -fPIC -funwind-tables -fno-rtti -c \
@@ -24,6 +27,7 @@ CRT_CFLAGS := --target=x86_64-pc-linux-gnu -ffreestanding -nostdlib \
               -isystem $(OO_PS4_TOOLCHAIN)/include
 LDFLAGS := -m elf_x86_64 -pie --script $(OO_PS4_TOOLCHAIN)/link.x \
            -e _init --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
+           $(GNM_LIB) -lSceGnmDriver -lSceVideoOut \
            -lSceLibcInternal -lScePad -lkernel
 
 IMGUI_SOURCES := \
@@ -46,6 +50,8 @@ check:
 	@test -f "$(OO_PS4_TOOLCHAIN)/link.x" || (echo "OpenOrbis link.x not found"; exit 1)
 	@test -x "$(CREATE_FSELF)" || (echo "create-fself not found at $(CREATE_FSELF)"; exit 1)
 	@test -f "$(IMGUI_DIR)/imgui.cpp" || (echo "Dear ImGui sources not found at $(IMGUI_DIR)"; exit 1)
+	@test -f "$(GNM_DIR)/include/gnm.h" || (echo "OpenGNM headers not found at $(GNM_DIR)/include"; exit 1)
+	@test -s "$(GNM_LIB)" || (echo "OpenGNM library not built: $(GNM_LIB)"; exit 1)
 
 $(TARGET): check $(OBJECTS) $(CRT_OBJECT)
 	@mkdir -p $(dir $@)
