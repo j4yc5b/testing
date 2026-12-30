@@ -2,9 +2,11 @@ PROJECT := imgui_prx
 TARGET := build/$(PROJECT).prx
 ELF := build/$(PROJECT).elf
 OBJDIR := build/obj
+CRT_OBJECT := build/crtprx.o
 
 IMGUI_DIR ?= third_party/imgui
 
+CC := clang
 CXX := clang++
 LD := ld.lld
 CREATE_FSELF := $(OO_PS4_TOOLCHAIN)/bin/linux/create-fself
@@ -17,9 +19,12 @@ CPPFLAGS := -D_POSIX_C_SOURCE=200112L -DNDEBUG -DIMGUI_DISABLE_DEFAULT_SHELL_FUN
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -std=c++17 -O2 \
             -fPIC -funwind-tables -fno-rtti -c \
             -isysroot $(OO_PS4_TOOLCHAIN)
+CRT_CFLAGS := --target=x86_64-pc-linux-gnu -ffreestanding -nostdlib \
+              -fno-builtin -fPIC -isysroot $(OO_PS4_TOOLCHAIN) \
+              -isystem $(OO_PS4_TOOLCHAIN)/include
 LDFLAGS := -m elf_x86_64 -pie --script $(OO_PS4_TOOLCHAIN)/link.x \
-           --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
-           -lSceLibcInternal -lScePad -lkernel $(OO_PS4_TOOLCHAIN)/lib/crtlib.o
+           -e _init --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
+           -lSceLibcInternal -lScePad -lkernel
 
 IMGUI_SOURCES := \
     $(IMGUI_DIR)/imgui.cpp \
@@ -42,12 +47,16 @@ check:
 	@test -x "$(CREATE_FSELF)" || (echo "create-fself not found at $(CREATE_FSELF)"; exit 1)
 	@test -f "$(IMGUI_DIR)/imgui.cpp" || (echo "Dear ImGui sources not found at $(IMGUI_DIR)"; exit 1)
 
-$(TARGET): check $(OBJECTS)
+$(TARGET): check $(OBJECTS) $(CRT_OBJECT)
 	@mkdir -p $(dir $@)
-	$(LD) $(OBJECTS) -o $(ELF) $(LDFLAGS)
+	$(LD) $(OBJECTS) $(CRT_OBJECT) -o $(ELF) $(LDFLAGS)
 	$(CREATE_FSELF) -in=$(ELF) -out=$(ELF:.elf=.oelf) --lib=$@ --paid 0x3800000000000011
 	@test -s "$@"
 	@echo "Created $@"
+
+$(CRT_OBJECT): src/crtprx.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CRT_CFLAGS) -c -o $@ $<
 
 $(OBJDIR)/%.o: %.cpp
 	@mkdir -p $(dir $@)
