@@ -11,13 +11,14 @@ CREATE_FSELF := $(OO_PS4_TOOLCHAIN)/bin/linux/create-fself
 
 CPPFLAGS := -I$(OO_PS4_TOOLCHAIN)/include \
             -I$(OO_PS4_TOOLCHAIN)/include/c++/v1 \
-            -I$(IMGUI_DIR)
+            -I$(IMGUI_DIR) \
+            -Isrc
 CXXFLAGS := --target=x86_64-pc-freebsd12-elf -std=c++17 -O2 \
             -fPIC -funwind-tables -fno-rtti -c \
             -isysroot $(OO_PS4_TOOLCHAIN)
 LDFLAGS := -m elf_x86_64 -pie --script $(OO_PS4_TOOLCHAIN)/link.x \
            --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
-           -lSceLibcInternal -lkernel $(OO_PS4_TOOLCHAIN)/lib/crtlib.o
+           -lSceLibcInternal -lScePad -lkernel $(OO_PS4_TOOLCHAIN)/lib/crtlib.o
 
 IMGUI_SOURCES := \
     $(IMGUI_DIR)/imgui.cpp \
@@ -25,7 +26,7 @@ IMGUI_SOURCES := \
     $(IMGUI_DIR)/imgui_tables.cpp \
     $(IMGUI_DIR)/imgui_widgets.cpp
 
-SOURCES := src/main.cpp $(IMGUI_SOURCES)
+SOURCES := src/main.cpp src/imgui_impl_orbis_pad.cpp $(IMGUI_SOURCES)
 OBJECTS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(SOURCES))
 
 .PHONY: all clean check
