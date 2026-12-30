@@ -15,6 +15,8 @@ The project now includes an initial OpenOrbis DualShock 4 backend:
 - Maps Cross, Circle, Square, Triangle, L1/R1, L2/R2, L3/R3, and Options to Dear ImGui gamepad keys.
 - Exposes `ImGui_ImplOrbisPad::NewFrame()`, which must be called once per rendered menu frame before `ImGui::NewFrame()`.
 
+The placeholder menu is implemented in `src/placeholder_menu.cpp`: hold D-pad Down + Cross to open it, and press Circle to close it. The exported `PRX_MenuFrame()` function polls the controller, advances ImGui, builds the placeholder window, and calls `ImGui::Render()`.
+
 The initial lifecycle uses user ID `1` and controller index `0`. If the active PS4 account has a different user ID, the caller must pass the correct ID to `ImGui_ImplOrbisPad::Init(user_id, controller_index)`.
 
 **Important:** The backend is implemented, but it is not yet connected to a GTA V frame/render callback. The PRX initializes Dear ImGui and the controller backend through a C++ constructor. OpenOrbis `crtlib.o` supplies the actual `module_start`/`module_stop` entry points; the project's source must not redefine them. A future renderer/frame integration must call `ImGui_ImplOrbisPad::NewFrame()` every frame for live input to reach the UI. The stock `crtlib.o` stop stub does not run C++ destructors, so explicit controller/context cleanup still needs a proper unload lifecycle integration.
@@ -34,7 +36,7 @@ A PS4-compatible renderer is still required. It must take Dear ImGui's draw data
 
 ## Build with GitHub Actions
 
-Push to `main` or `imgui-prx-bootstrap`, or run **Build PS4 ImGui PRX** manually from the Actions tab. The workflow downloads the pinned OpenOrbis v0.5.4 LLVM 18 toolchain and Dear ImGui v1.91.9b, builds the PRX, and uploads it as an Actions artifact.
+Push to `main`, `imgui-prx-bootstrap`, or `placeholder-menu-down-x`, or run **Build PS4 ImGui PRX** manually from the Actions tab. The workflow downloads the pinned OpenOrbis v0.5.4 LLVM 18 toolchain and Dear ImGui v1.91.9b, builds the PRX, and uploads it as an Actions artifact.
 
 ## Local build
 
