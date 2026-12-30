@@ -3,6 +3,7 @@
 #include <orbis/libkernel.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 
 namespace {
