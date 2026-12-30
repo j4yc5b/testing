@@ -1,10 +1,12 @@
 #include "imgui.h"
 #include "imgui_impl_orbis_pad.h"
 #include "placeholder_menu.h"
+#include "frame_hook.h"
 
 #include <stddef.h>
 #include <stdio.h>
 #include <time.h>
+#include <sys/stat.h>
 
 namespace {
     const char* kDiagnosticPath =
@@ -16,9 +18,11 @@ namespace {
     bool g_pad_opened = false;
     bool g_first_frame_reported = false;
     bool g_first_draw_data_reported = false;
+    uint32_t g_last_display_buffer_index = 0xFFFFFFFFu;
     ImGui_ImplOrbisPad::InputState g_last_pad_state = {};
 
     FILE* OpenDiagnosticLog() {
+        mkdir("/data/GoldHEN/tmp", 0777);
         return fopen(kDiagnosticPath, "a");
     }
 
@@ -70,8 +74,10 @@ namespace {
         }
 
         fprintf(file,
-                "game_frame_callback_seen=%d renderer=NOT_IMPLEMENTED shutdown_handler=IMPLEMENTED\n",
-                g_frame_count > 0 ? 1 : 0);
+                "game_frame_callback_seen=%d frame_hook_active=%d display_buffer_index=%u renderer=NOT_IMPLEMENTED\n",
+                g_frame_count > 0 ? 1 : 0,
+                PRX_FrameHookIsInstalled() ? 1 : 0,
+                g_last_display_buffer_index);
         fprintf(file, "log_path=%s\n", kDiagnosticPath);
         fflush(file);
         fclose(file);
@@ -103,35 +109,58 @@ namespace {
     }
 }
 
-// GoldHEN's PRX CRT calls module_start through the _init entry point.
+// GoldHEN's module lifecycle is kept separate from the plugin callbacks.
 extern "C" int module_start(size_t args, const void* argp) {
     (void)args;
     (void)argp;
-
-    if (!g_prx_initialized) InitializePlugin();
-    return g_prx_initialized ? 0 : -1;
+    return 0;
 }
 
-// GoldHEN's PRX CRT calls module_stop through the _fini entry point.
 extern "C" int module_stop(size_t args, const void* argp) {
     (void)args;
     (void)argp;
+    PRX_FrameHookRemove();
+    ShutdownPlugin();
+    return 0;
+}
 
-    WriteDiagnostic("MODULE_STOP");
-    ImGui_ImplOrbisPad::Shutdown();
+extern "C" {
+    __attribute__((visibility("default"))) const char* g_pluginName = "imgui_prx";
+    __attribute__((visibility("default"))) const char* g_pluginDesc = "Dear ImGui frame integration test";
+    __attribute__((visibility("default"))) const char* g_pluginAuth = "project";
+    __attribute__((visibility("default"))) uint32_t g_pluginVersion = 0x00000100;
+}
 
-    if (ImGui::GetCurrentContext() != nullptr) {
-        ImGui::DestroyContext();
+extern "C" __attribute__((visibility("default")))
+int32_t plugin_load(int32_t argc, const char* argv[]) {
+    (void)argc;
+    (void)argv;
+    if (!g_prx_initialized) InitializePlugin();
+    if (!g_prx_initialized) {
+        WriteDiagnostic("PLUGIN_LOAD_INIT_FAILED");
+        return -1;
     }
+    if (!PRX_FrameHookInstall()) {
+        WriteDiagnostic("FRAME_HOOK_INSTALL_FAILED");
+        return -1;
+    }
+    WriteDiagnostic("PLUGIN_LOAD_FRAME_HOOK_INSTALLED");
+    return 0;
+}
 
-    g_pad_opened = false;
-    g_prx_initialized = false;
+extern "C" __attribute__((visibility("default")))
+int32_t plugin_unload(int32_t argc, const char* argv[]) {
+    (void)argc;
+    (void)argv;
+    PRX_FrameHookRemove();
+    ShutdownPlugin();
     return 0;
 }
 
 // Call once from a future game-frame/render callback. This builds ImGui
 // draw data only; a renderer must still submit it to the game's GPU.
-extern "C" void PRX_MenuFrame() {
+extern "C" void PRX_MenuFrame(uint32_t display_buffer_index) {
+    g_last_display_buffer_index = display_buffer_index;
     if (ImGui::GetCurrentContext() == nullptr) {
         const time_t now = time(nullptr);
         if (g_last_report_time == 0 ||
