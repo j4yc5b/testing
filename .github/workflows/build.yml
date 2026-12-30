@@ -61,6 +61,26 @@ jobs:
           mkdir -p third_party
           git clone https://github.com/GoldHEN/GoldHEN_Plugins_SDK third_party/GoldHEN_Plugins_SDK
           git -C third_party/GoldHEN_Plugins_SDK checkout bcea3c7ef01dac6d7f9f49ebf9e90fe66d86f5f7
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path("third_party/GoldHEN_Plugins_SDK/source/Detour.c")
+          text = source.read_text()
+          old = """                RestoreSize = This->StubSize - sizeof(This->JumpInstructions32);
+"""
+          new = """                // StubSize includes the copied instructions plus the
+                // 14-byte absolute jump-back sequence. Restore only the
+                // original instruction bytes, not the extra 9 bytes.
+                RestoreSize = This->StubSize - sizeof(This->JumpInstructions64);
+"""
+          if text.count(old) != 1:
+              raise SystemExit("GoldHEN Detour.c restore-size patch context changed")
+          source.write_text(text.replace(old, new))
+          patched = source.read_text()
+          if new not in patched:
+              raise SystemExit("GoldHEN Detour.c restore-size patch was not applied")
+          print("Applied GoldHEN x32 detour restore-size safety fix")
+          PY
 
       - name: Download Dear ImGui
         run: |
