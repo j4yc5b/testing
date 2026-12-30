@@ -9,7 +9,7 @@
 namespace {
     static const char kDir[] = "/data/GoldHEN/tmp";
     static const char kPath[] = "/data/GoldHEN/tmp/imgui_prx_diagnostics.txt";
-    static const int32_t kOpenCreateWrite = 0x200 | 0x001;
+    static const int32_t kOpenCreateWrite = 0x200 | 0x001 | 0x400;
     static const int32_t kOpenAppend = 0x200 | 0x001 | 0x008;
     static const uint32_t kIntervalUs = 2000000;
     static const uint32_t kMaxSamples = 120;
@@ -106,7 +106,7 @@ namespace {
         return written == expected && close_rc >= 0;
     }
 
-    void log_sample(uint32_t tick, int32_t sleep_rc, uint32_t prior_ok,
+    bool log_sample(uint32_t tick, int32_t sleep_rc, uint32_t prior_ok,
                     uint32_t prior_fail) {
         char line[160];
         size_t used = 0;
@@ -125,13 +125,8 @@ namespace {
         int32_t close_rc = -999;
         uint32_t bytes = 0;
         const bool ok = append_text(line, &open_rc, &close_rc, &bytes);
-        if (!ok) {
-            // A failed append cannot reliably report itself in the same file.
-            // The next successful sample carries the failure count.
-            (void)open_rc;
-            (void)close_rc;
-            (void)bytes;
-        }
+        (void)open_rc; (void)close_rc; (void)bytes;
+        return ok;
     }
 
     void* heartbeat_thread(void*) {
@@ -145,14 +140,20 @@ namespace {
             const int32_t sleep_rc = sceKernelUsleep(kIntervalUs);
             if (__atomic_load_n(&g_stop, __ATOMIC_ACQUIRE) != 0) break;
             ++tick;
-            log_sample(tick, sleep_rc, log_ok, log_fail);
-            // Track whether the sample was persisted by checking the same
-            // append path with a short status record on every fifth sample.
+            if (log_sample(tick, sleep_rc, log_ok, log_fail)) ++log_ok;
+            else ++log_fail;
             if ((tick % 5) == 0) {
-                if (append_text("summary: five-sample checkpoint reached\n"))
-                    ++log_ok;
-                else
-                    ++log_fail;
+                char summary[128];
+                size_t used = 0;
+                summary[0] = '\0';
+                add_text(summary, sizeof(summary), used, "summary: samples=");
+                add_u32(summary, sizeof(summary), used, tick);
+                add_text(summary, sizeof(summary), used, " log_ok=");
+                add_u32(summary, sizeof(summary), used, log_ok);
+                add_text(summary, sizeof(summary), used, " log_fail=");
+                add_u32(summary, sizeof(summary), used, log_fail);
+                add_text(summary, sizeof(summary), used, "\n");
+                (void)append_text(summary);
             }
         }
 
