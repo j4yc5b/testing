@@ -6,19 +6,31 @@ A C++ PlayStation 4 PRX project using the OpenOrbis PS4 Toolchain and Dear ImGui
 
 This repository is intended to become a GTA V menu that can be loaded as a PS4 PRX. Dear ImGui will provide the menu interface: windows, tabs, buttons, toggles, sliders, lists, and other controls. GTA V-specific functionality and game integration are separate pieces of the project and will be added deliberately as the implementation develops.
 
-The immediate milestone is a reliable PRX build pipeline. After that, the project needs a PS4-compatible rendering backend, controller/input handling, and integration with the game's rendering/frame lifecycle before the ImGui interface can appear in GTA V.
+## Controller input backend
+
+The project now includes an initial OpenOrbis DualShock 4 backend:
+
+- Opens a standard controller with `scePadOpen()` and reads it with `scePadReadState()`.
+- Maps the D-pad and left analog stick to Dear ImGui gamepad navigation.
+- Maps Cross, Circle, Square, Triangle, L1/R1, L2/R2, L3/R3, and Options to Dear ImGui gamepad keys.
+- Exposes `ImGui_ImplOrbisPad::NewFrame()`, which must be called once per rendered menu frame before `ImGui::NewFrame()`.
+
+The initial lifecycle uses user ID `1` and controller index `0`. If the active PS4 account has a different user ID, the caller must pass the correct ID to `ImGui_ImplOrbisPad::Init(user_id, controller_index)`.
+
+**Important:** The backend is implemented, but it is not yet connected to a GTA V frame/render callback. The current bootstrap initializes the controller backend; a future renderer/frame integration must call `ImGui_ImplOrbisPad::NewFrame()` every frame for live input to reach the UI.
 
 ## Remaining requirements
 
-**A PS4-compatible renderer and controller backend are still needed.** The renderer must take Dear ImGui's draw data and submit it through a graphics path that works on the PS4 and can be integrated with GTA V's frame/presentation lifecycle. The controller backend must translate supported PS4 controller input into Dear ImGui input events so the menu can be navigated with the DualShock 4. These are separate implementation tasks; Dear ImGui's standard desktop backends cannot simply be assumed to work on PS4.
+A PS4-compatible renderer is still required. It must take Dear ImGui's draw data and submit it through a graphics path that works on the PS4 and can be integrated with GTA V's rendering/frame lifecycle. Dear ImGui's standard desktop renderers cannot simply be assumed to work on PS4.
 
 ## What this currently builds
 
 - Dear ImGui core: `imgui.cpp`, `imgui_draw.cpp`, `imgui_tables.cpp`, and `imgui_widgets.cpp`.
+- The OpenOrbis DualShock 4 input backend in `src/imgui_impl_orbis_pad.cpp`.
 - A minimal PRX lifecycle entry point.
 - A final `build/imgui_prx.prx` library using OpenOrbis `create-fself --lib`.
 
-**Current limitation:** This is a compile/link bootstrap, not a finished in-game menu. Dear ImGui is a user-interface library; it does not automatically draw to the PS4 screen. Its platform and renderer backends are responsible for input and converting ImGui's draw data into graphics commands. The standard backends target other platforms and graphics APIs, so this project will need a PS4-compatible backend and a safe integration with GTA V's frame/presentation flow. Until those parts exist, a successful PRX build only proves that the module and ImGui core compile and link—it does not mean a menu will be visible in-game.
+**Current limitation:** This is still a compile/link bootstrap, not a finished in-game menu. Dear ImGui does not automatically draw to the PS4 screen. The renderer and GTA V frame integration are not implemented yet. A successful PRX build will prove that the module, ImGui core, and controller backend compile and link; it will not mean a menu is visible in-game or that controller input is being polled every frame.
 
 ## Build with GitHub Actions
 
