@@ -3,7 +3,6 @@ TARGET := build/$(PROJECT).prx
 ELF := build/$(PROJECT).elf
 OBJDIR := build/obj
 
-OO_PS4_TOOLCHAIN ?= $(OO_PS4_TOOLCHAIN)
 IMGUI_DIR ?= third_party/imgui
 
 CXX := clang++
