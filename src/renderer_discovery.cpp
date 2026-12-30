@@ -154,7 +154,7 @@ bool Run(bool controllerConnected) {
 
     if (listResult != 0) {
         WriteText(fd, "Renderer conclusions: NOT VERIFIED (module list unavailable).\n");
-        WriteText(fd, "INVENTORY_STATUS: FAILED; no renderer conclusion can be made.\\n");
+        WriteText(fd, "INVENTORY_STATUS: FAILED; no renderer conclusion can be made.\n");
         sceKernelClose(fd);
         return true;
     }
@@ -246,8 +246,8 @@ bool Start(bool controllerConnected) {
     g_have_previous_inventory = false;
     const int sessionFd = OpenReport();
     if (sessionFd < 0) return false;
-    WriteText(sessionFd, "\\n############################################################\\n");
-    WriteFormat(sessionFd, "SESSION_START time=%lld pid=%d interval_seconds=30\\n",
+    WriteText(sessionFd, "\n############################################################\n");
+    WriteFormat(sessionFd, "SESSION_START time=%lld pid=%d interval_seconds=30\n",
                 static_cast<long long>(time(nullptr)), static_cast<int>(getpid()));
     sceKernelClose(sessionFd);
     if (!Run(controllerConnected)) return false;
