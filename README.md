@@ -55,3 +55,20 @@ The build expects the OpenOrbis Linux tools in `$OO_PS4_TOOLCHAIN/bin/linux`.
 `build/imgui_prx.prx`
 
 The CI workflow also uploads `imgui-prx` as a downloadable artifact.
+
+
+## Periodic diagnostics
+
+The PRX now attempts to append a diagnostic report to
+`/data/imgui_prx_diagnostics.log`, falling back to
+`/user/data/imgui_prx_diagnostics.log`.
+
+It writes a startup report and, once `PRX_MenuFrame()` is being called,
+a heartbeat approximately every 60 seconds. Reports include initialization,
+controller connection, ImGui context, menu state, frame count, display size,
+and ImGui draw-list totals.
+
+**Important:** this does not create the GTA V frame callback or graphics
+renderer. Until the game calls `PRX_MenuFrame()`, only the startup report
+can be produced. The renderer is currently reported as
+`NOT_IMPLEMENTED`. If neither log path is writable, no file is created.
