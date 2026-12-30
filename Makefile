@@ -1,0 +1,55 @@
+PROJECT := imgui_prx
+TARGET := build/$(PROJECT).prx
+ELF := build/$(PROJECT).elf
+OBJDIR := build/obj
+
+OO_PS4_TOOLCHAIN ?= $(OO_PS4_TOOLCHAIN)
+IMGUI_DIR ?= third_party/imgui
+
+CXX := clang++
+LD := ld.lld
+CREATE_FSELF := $(OO_PS4_TOOLCHAIN)/bin/linux/create-fself
+
+CPPFLAGS := -I$(OO_PS4_TOOLCHAIN)/include \
+            -I$(OO_PS4_TOOLCHAIN)/include/c++/v1 \
+            -I$(IMGUI_DIR)
+CXXFLAGS := --target=x86_64-pc-freebsd12-elf -std=c++17 -O2 \
+            -fPIC -funwind-tables -fno-rtti -c \
+            -isysroot $(OO_PS4_TOOLCHAIN)
+LDFLAGS := -m elf_x86_64 -pie --script $(OO_PS4_TOOLCHAIN)/link.x \
+           --eh-frame-hdr -L$(OO_PS4_TOOLCHAIN)/lib \
+           -lSceLibcInternal -lkernel $(OO_PS4_TOOLCHAIN)/lib/crtlib.o
+
+IMGUI_SOURCES := \
+    $(IMGUI_DIR)/imgui.cpp \
+    $(IMGUI_DIR)/imgui_draw.cpp \
+    $(IMGUI_DIR)/imgui_tables.cpp \
+    $(IMGUI_DIR)/imgui_widgets.cpp
+
+SOURCES := src/main.cpp $(IMGUI_SOURCES)
+OBJECTS := $(patsubst %.cpp,$(OBJDIR)/%.o,$(SOURCES))
+
+.PHONY: all clean check
+.DEFAULT_GOAL := all
+
+all: $(TARGET)
+
+check:
+	@test -n "$(OO_PS4_TOOLCHAIN)" || (echo "OO_PS4_TOOLCHAIN is not set"; exit 1)
+	@test -f "$(OO_PS4_TOOLCHAIN)/link.x" || (echo "OpenOrbis link.x not found"; exit 1)
+	@test -x "$(CREATE_FSELF)" || (echo "create-fself not found at $(CREATE_FSELF)"; exit 1)
+	@test -f "$(IMGUI_DIR)/imgui.cpp" || (echo "Dear ImGui sources not found at $(IMGUI_DIR)"; exit 1)
+
+$(TARGET): check $(OBJECTS)
+	@mkdir -p $(dir $@)
+	$(LD) $(OBJECTS) -o $(ELF) $(LDFLAGS)
+	$(CREATE_FSELF) -in=$(ELF) -out=$(ELF:.elf=.oelf) --lib=$@ --paid 0x3800000000000011
+	@test -s "$@"
+	@echo "Created $@"
+
+$(OBJDIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $<
+
+clean:
+	rm -rf build
