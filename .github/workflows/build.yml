@@ -17,6 +17,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    env:
+      # Keep the console test isolated from ImGui, controller code and detours.
+      # Set to "0" only when intentionally building the full prototype.
+      DIAGNOSTIC_ONLY: "1"
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
@@ -45,7 +49,8 @@ jobs:
           echo "OO_PS4_TOOLCHAIN=$TOOLCHAIN_ROOT" >> "$GITHUB_ENV"
           echo "$TOOLCHAIN_ROOT/bin/linux" >> "$GITHUB_PATH"
 
-      - name: Build OpenGNM for OpenOrbis
+      - name: Build OpenGNM for full prototype
+        if: env.DIAGNOSTIC_ONLY == '0'
         shell: bash
         run: |
           set -euo pipefail
@@ -56,7 +61,8 @@ jobs:
           make -C third_party/opengnm CC=clang AR=llvm-ar lib
           test -s third_party/opengnm/libopengnm.a
 
-      - name: Download GoldHEN Plugin SDK
+      - name: Download GoldHEN Plugin SDK for full prototype
+        if: env.DIAGNOSTIC_ONLY == '0'
         run: |
           mkdir -p third_party
           git clone https://github.com/GoldHEN/GoldHEN_Plugins_SDK third_party/GoldHEN_Plugins_SDK
@@ -81,7 +87,8 @@ jobs:
           print("Patched GoldHEN x32 detour restoration length")
           PY
 
-      - name: Download Dear ImGui
+      - name: Download Dear ImGui for full prototype
+        if: env.DIAGNOSTIC_ONLY == '0'
         run: |
           mkdir -p third_party
           git clone --depth 1 --branch v1.91.9b \
@@ -90,9 +97,10 @@ jobs:
       - name: Build PRX
         run: |
           make clean
-          make
+          make DIAGNOSTIC_ONLY="$DIAGNOSTIC_ONLY"
 
-      - name: Verify PRX output and module lifecycle
+      - name: Verify PRX output and exported lifecycle
+        shell: bash
         run: |
           set -euo pipefail
           test -s build/imgui_prx.elf
@@ -103,15 +111,30 @@ jobs:
             echo "ELF has no usable entry point."
             exit 1
           fi
-          for SYMBOL in _init module_start module_stop plugin_load plugin_unload PRX_FrameHookInstall PRX_FrameHookRemove PRX_MenuFrame; do
+
+          SYMBOLS="_init module_start module_stop plugin_load plugin_unload"
+          if [ "$DIAGNOSTIC_ONLY" = "0" ]; then
+            SYMBOLS="$SYMBOLS PRX_FrameHookInstall PRX_FrameHookRemove PRX_MenuFrame"
+          fi
+          for SYMBOL in $SYMBOLS; do
             if ! readelf -Ws build/imgui_prx.elf | awk -v sym="$SYMBOL" '$7 != "UND" && $8 == sym {found=1} END {exit !found}'; then
-              echo "Required PRX/plugin/frame symbol missing: $SYMBOL"
+              echo "Required PRX/plugin symbol missing: $SYMBOL"
               exit 1
             fi
           done
           file build/imgui_prx.prx
 
-      - name: Upload PRX artifact
+      - name: Upload diagnostic PRX artifact
+        if: env.DIAGNOSTIC_ONLY == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: imgui-prx-diagnostic
+          path: build/imgui_prx.prx
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload full prototype PRX artifact
+        if: env.DIAGNOSTIC_ONLY == '0'
         uses: actions/upload-artifact@v4
         with:
           name: imgui-prx
