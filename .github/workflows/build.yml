@@ -46,6 +46,7 @@ jobs:
 
       - name: Download Dear ImGui
         run: |
+          mkdir -p third_party
           git clone --depth 1 --branch v1.91.9b \
             https://github.com/ocornut/imgui third_party/imgui
 
