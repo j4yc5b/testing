@@ -107,10 +107,7 @@ void Run(bool controllerConnected) {
                 appResult == 0 && appInfo.TitleId[0] ? appInfo.TitleId : "UNKNOWN");
     WriteFormat(fd, "  controller_backend=%s\n",
                 controllerConnected ? "CONNECTED" : "NOT_CONNECTED_OR_UNAVAILABLE");
-    size_t flexibleMemory = 0;
-    const int32_t memoryResult = sceKernelAvailableFlexibleMemorySize(&flexibleMemory);
-    WriteFormat(fd, "  flexible_memory_query=%s result=%d available_bytes=%zu\n",
-                memoryResult == 0 ? "OK" : "FAILED", memoryResult, flexibleMemory);
+    WriteText(fd, "  flexible_memory_query=NOT_QUERIED (OpenOrbis API takes a size value, not an output pointer)\n");
     WriteFormat(fd, "  cpu_frequency_query_hz=%d\n", sceKernelGetCpuFrequency());
 
     OrbisKernelModule modules[kMaxModules] = {};
