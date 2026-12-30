@@ -5,6 +5,7 @@
 namespace {
     bool g_open = false;
     bool g_open_combo_latched = false;
+    float g_circle_hold_time = 0.0f;
 }
 
 bool PlaceholderMenu::IsOpen() {
@@ -12,22 +13,31 @@ bool PlaceholderMenu::IsOpen() {
 }
 
 void PlaceholderMenu::Draw() {
-    // Open only once while the Down + Cross chord is held.
     const bool down = ImGui::IsKeyDown(ImGuiKey_GamepadDpadDown);
     const bool cross = ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown);
     const bool open_chord = down && cross;
 
+    // Track the chord until it is released, but only use it to open a
+    // closed menu. While open, Down and Cross remain normal navigation keys.
     if (open_chord && !g_open_combo_latched) {
-        g_open = true;
         g_open_combo_latched = true;
+        if (!g_open) {
+            g_open = true;
+        }
     }
     if (!down || !cross) {
         g_open_combo_latched = false;
     }
 
-    // Circle closes the placeholder menu.
-    if (g_open && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-        g_open = false;
+    // Circle must be held continuously for 500 ms while the menu is open.
+    if (g_open && ImGui::IsKeyDown(ImGuiKey_GamepadFaceRight)) {
+        g_circle_hold_time += ImGui::GetIO().DeltaTime;
+        if (g_circle_hold_time >= 0.5f) {
+            g_open = false;
+            g_circle_hold_time = 0.0f;
+        }
+    } else {
+        g_circle_hold_time = 0.0f;
     }
 
     if (!g_open) return;
@@ -56,8 +66,8 @@ void PlaceholderMenu::Draw() {
         ImGui::Spacing();
         ImGui::TextUnformatted("Menu is open.");
         ImGui::Spacing();
-        ImGui::BulletText("D-pad Down + X  -  Open");
-        ImGui::BulletText("Circle           -  Close");
+        ImGui::BulletText("D-pad Down + X  -  Open when closed");
+        ImGui::BulletText("Hold Circle 0.5s - Close");
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::TextDisabled("Placeholder only - no game actions are attached.");
