@@ -242,6 +242,14 @@ static void* DiscoveryWorker(void*) {
 bool Start(bool controllerConnected) {
     if (g_worker_started) return true;
     g_controller_connected = controllerConnected;
+    g_snapshot_number = 0;
+    g_have_previous_inventory = false;
+    const int sessionFd = OpenReport();
+    if (sessionFd < 0) return false;
+    WriteText(sessionFd, "\\n############################################################\\n");
+    WriteFormat(sessionFd, "SESSION_START time=%lld pid=%d interval_seconds=30\\n",
+                static_cast<long long>(time(nullptr)), static_cast<int>(getpid()));
+    sceKernelClose(sessionFd);
     if (!Run(controllerConnected)) return false;
     __atomic_store_n(&g_worker_running, 1, __ATOMIC_RELEASE);
     const int result = pthread_create(&g_worker, nullptr, DiscoveryWorker, nullptr);
