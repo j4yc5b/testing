@@ -20,14 +20,14 @@ static pthread_t g_worker;
 static volatile int g_worker_running = 0;
 static bool g_worker_started = false;
 static unsigned long g_snapshot_number = 0;
-static bool g_controller_connected = false;
+static bool g_controller_connected = false;\nstatic char g_active_report_path[160] = {};
 
 static int OpenReport() {
     (void)sceKernelMkdir("/data/GoldHEN", 0777);
     (void)sceKernelMkdir("/data/GoldHEN/tmp", 0777);
     for (size_t i = 0; i < sizeof(kReportPaths) / sizeof(kReportPaths[0]); ++i) {
         const int fd = sceKernelOpen(kReportPaths[i], O_WRONLY | O_CREAT | O_TRUNC, 0777);
-        if (fd >= 0) return fd;
+        if (fd >= 0) {\n            snprintf(g_active_report_path, sizeof(g_active_report_path), "%s", kReportPaths[i]);\n            return fd;\n        }
     }
     return -1;
 }
