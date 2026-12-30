@@ -85,18 +85,19 @@ namespace {
             }
         }
 
-        if (file != nullptr) {
+        const bool created = file != nullptr;
+        if (created) {
             fprintf(file, "=== IMGUI PRX SESSION START ===\n");
             fprintf(file, "time=%lld\n", static_cast<long long>(time(nullptr)));
             fprintf(file, "pid=%d\n", static_cast<int>(getpid()));
             fprintf(file, "log_path=%s\n", g_active_diagnostic_path);
-            fprintf(file, "stage=plugin_load_entered\n");
+            fprintf(file, "stage=module_start_entered\n");
             fflush(file);
             fclose(file);
         }
 
         pthread_mutex_unlock(&g_log_mutex);
-        return file != nullptr;
+        return created;
     }
 
     void WriteDiagnostic(const char* reason) {
