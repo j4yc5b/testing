@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - imgui-prx-bootstrap
+      - placeholder-menu-down-x
   pull_request:
     branches:
       - main
