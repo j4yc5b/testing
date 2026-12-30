@@ -20,7 +20,7 @@ jobs:
     env:
       # The first ImGui test intentionally excludes controller, hooks and rendering.
       DIAGNOSTIC_ONLY: "1"
-      IMGUI_CONTEXT_ONLY: "1"
+      IMGUI_CONTEXT_ONLY: "0"
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
